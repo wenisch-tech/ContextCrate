@@ -48,7 +48,9 @@ class GraphSearchServiceTest {
     assertThat(text).contains("PostgreSQL (PRODUCT, named in the question)").contains("ContextCrate").contains("Lucene") // two hops
         .doesNotContain("Qdrant").doesNotContain("Island").contains("COMMUNITY REPORTS").contains("Storage");
     // Chunks mentioning the entry entity and its neighbours come first.
-    assertThat(result.chunkIds()).hasSize(3).startsWith(c1);
+    // c1 and c2 mention the same entities, so they tie and either may be first; c3 ranks below both.
+    assertThat(result.chunkIds()).hasSize(3).endsWith(c3);
+    assertThat(result.chunkIds().subList(0, 2)).containsExactlyInAnyOrder(c1, c2);
     assertThat(result.chunkIds()).doesNotContain(c4);
   }
 
