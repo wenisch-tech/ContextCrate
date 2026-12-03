@@ -10,7 +10,7 @@ x-contextcrate: &contextcrate
     SPRING_RABBITMQ_HOST: rabbitmq
     AWS_ACCESS_KEY_ID: contextcrate
     AWS_SECRET_ACCESS_KEY: contextcrate-secret
-    S3_ENDPOINT: http://minio:9000
+    S3_ENDPOINT: http://rustfs:9000
     S3_BUCKET: contextcrate
     OPENSEARCH_ENDPOINT: http://opensearch:9200
     # Search index: opensearch (default), elasticsearch, qdrant or pgvector, see docs/search-backends.md
@@ -31,7 +31,7 @@ x-contextcrate: &contextcrate
     CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_BASE_URL: ${CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_BASE_URL:-}
     CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_MODEL: ${CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_MODEL:-}
     CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_API_KEY: ${CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_API_KEY:-}
-  depends_on: [postgres, rabbitmq, minio, opensearch]
+  depends_on: [postgres, rabbitmq, rustfs, opensearch]
 services:
   control-plane:
     <<: *contextcrate
@@ -61,19 +61,19 @@ services:
     image: rabbitmq:4-management-alpine
     ports: ["15672:15672"]
     volumes: ["rabbitmq:/var/lib/rabbitmq"]
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address :9001
-    environment: { MINIO_ROOT_USER: contextcrate, MINIO_ROOT_PASSWORD: contextcrate-secret }
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    command: /data
+    environment: { RUSTFS_ACCESS_KEY: contextcrate, RUSTFS_SECRET_KEY: contextcrate-secret, RUSTFS_ADDRESS: ":9000", RUSTFS_CONSOLE_ADDRESS: ":9001", RUSTFS_CONSOLE_ENABLE: "true" }
     ports: ["9001:9001"]
-    volumes: ["minio:/data"]
+    volumes: ["rustfs:/data"]
   opensearch:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.1
     environment: { discovery.type: single-node, DISABLE_SECURITY_PLUGIN: "true", OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m" }
     volumes: ["opensearch:/usr/share/opensearch/data"]
   # Optional: start with `--profile qdrant` and set CONTEXTCRATE_INDEX_BACKEND=qdrant CONTEXTCRATE_INDEX_ENDPOINT=http://qdrant:6333
   qdrant:
-    image: qdrant/qdrant:v1.15.0
+    image: qdrant/qdrant:v1.20.3
     profiles: ["qdrant"]
     ports: ["6333:6333"]
     volumes: ["qdrant:/qdrant/storage"]
@@ -90,4 +90,4 @@ services:
     profiles: ["pgvector"]
     environment: { POSTGRES_DB: contextcrate, POSTGRES_USER: contextcrate, POSTGRES_PASSWORD: contextcrate }
     volumes: ["pgvector:/var/lib/postgresql/data"]
-volumes: { postgres: {}, rabbitmq: {}, minio: {}, opensearch: {}, qdrant: {}, elasticsearch: {}, pgvector: {} }
+volumes: { postgres: {}, rabbitmq: {}, rustfs: {}, opensearch: {}, qdrant: {}, elasticsearch: {}, pgvector: {} }

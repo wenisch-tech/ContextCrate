@@ -10,9 +10,19 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: contextcrate, file: Dockerfile }
-          - { name: contextcrate-browser, file: Dockerfile-browser }
-    permissions: { contents: read, packages: write, pull-requests: write, id-token: write, attestations: write }
+          - name: contextcrate
+            file: Dockerfile
+            title: ContextCrate
+            description: 'Self-hosted RAG platform: ingest websites and Git repositories, search them with hybrid retrieval and get AI answers with verifiable citations.'
+            os-packages: apk
+          - name: contextcrate-browser
+            file: Dockerfile-browser
+            title: ContextCrate Browser Worker
+            description: 'ContextCrate worker that renders websites with Playwright browsers for crawling in distributed deployments.'
+            os-packages: deb
+    permissions: { contents: read, packages: write, pull-requests: write, id-token: write, attestations: write, artifact-metadata: write }
+    env:
+      IMAGE: ghcr.io/wenisch-tech/${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -24,24 +34,95 @@ jobs:
       - if: inputs.push
         uses: docker/login-action@v4
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
-      - id: build
+      - name: Generate build metadata
+        id: build_meta
+        run: echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      # The Dockerfile names the base image; resolving it here pins the build to what the label says.
+      - name: Resolve base image digest
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="$(sed -n 's/^ARG BASE_IMAGE=//p' '${{ matrix.file }}')"
+          digest="$(docker buildx imagetools inspect "$name" --format '{{.Manifest.Digest}}')"
+          [[ "$digest" == sha256:* ]] || { echo "Could not resolve the base image digest" >&2; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$name@$digest" >> "$GITHUB_OUTPUT"
+      # One list for the labels and the index annotations. It overrides what metadata-action would
+      # derive from the repository settings. Keep it in step with the LABEL blocks in the Dockerfiles.
+      - name: Image metadata values
+        id: values
+        shell: bash
+        run: |
+          {
+            echo 'list<<METADATA'
+            echo 'org.opencontainers.image.title=${{ matrix.title }}'
+            echo 'org.opencontainers.image.description=${{ matrix.description }}'
+            echo 'org.opencontainers.image.url=https://contextcrate.eu'
+            echo 'org.opencontainers.image.documentation=https://contextcrate.eu/docs/installation/docker/'
+            echo 'org.opencontainers.image.source=https://github.com/wenisch-tech/ContextCrate'
+            echo 'org.opencontainers.image.authors=Jean-Fabian Wenisch (https://wenisch.tech)'
+            echo 'org.opencontainers.image.vendor=wenisch.tech'
+            echo 'org.opencontainers.image.licenses=AGPL-3.0-only'
+            echo 'org.opencontainers.image.version=${{ inputs.version }}'
+            echo 'org.opencontainers.image.revision=${{ github.sha }}'
+            echo 'org.opencontainers.image.created=${{ steps.build_meta.outputs.date }}'
+            echo 'org.opencontainers.image.base.name=${{ steps.base.outputs.name }}'
+            echo 'org.opencontainers.image.base.digest=${{ steps.base.outputs.digest }}'
+            echo 'tech.wenisch.image.verify=https://contextcrate.eu/docs/installation/docker/#image-metadata-and-verification'
+            echo 'METADATA'
+          } >> "$GITHUB_OUTPUT"
+      - name: Docker metadata (tags, labels, annotations)
+        id: meta
+        uses: docker/metadata-action@v6
+        env:
+          # The pushed image is an index; registries read its description from the index annotations.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ inputs.version }}
+            type=raw,value=latest
+          labels: ${{ steps.values.outputs.list }}
+          annotations: ${{ steps.values.outputs.list }}
+      - name: Build Docker image (local)
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.file }}
-          push: ${{ inputs.push }}
-          load: ${{ !inputs.push }}
-          tags: |
-            ghcr.io/wenisch-tech/${{ matrix.name }}:${{ inputs.version }}
-            ghcr.io/wenisch-tech/${{ matrix.name }}:latest
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ inputs.version }}
+          labels: ${{ steps.meta.outputs.labels }}
           build-args: |
+            BUILD_DATE=${{ steps.build_meta.outputs.date }}
             BUILD_VERSION=${{ inputs.version }}
             BUILD_REVISION=${{ github.sha }}
+            BASE_IMAGE=${{ steps.base.outputs.image }}
+            BASE_DIGEST=${{ steps.base.outputs.digest }}
+      - name: Check image metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          labels="$(docker image inspect "$IMAGE:${{ inputs.version }}" --format '{{json .Config.Labels}}')"
+          missing=0
+          for key in title description url documentation source authors vendor licenses version revision created base.name base.digest; do
+            if [ -z "$(jq -r --arg k "org.opencontainers.image.$key" '.[$k] // ""' <<<"$labels")" ]; then
+              echo "::error::Image label org.opencontainers.image.$key is missing or empty"
+              missing=1
+            fi
+          done
+          licence="$(jq -r '."org.opencontainers.image.licenses" // ""' <<<"$labels")"
+          if [ "$licence" != "AGPL-3.0-only" ]; then
+            echo "::error::Unexpected licence label: $licence"
+            missing=1
+          fi
+          exit "$missing"
       # Keep the PR scan on the primary image. The browser image is an extension
       # of it and publishing two large vulnerability reports on every PR is noisy.
       - name: Set up Trivy
-        if: matrix.name == 'contextcrate'
-        uses: aquasecurity/setup-trivy@v0.2.6
+        uses: aquasecurity/setup-trivy@v0.3.1
       - name: Run Trivy scan
         if: matrix.name == 'contextcrate'
         shell: bash
@@ -104,6 +185,74 @@ jobs:
                 '```'
               ].join('\n')
             });
-      - if: inputs.push
+      - name: Push image
+        if: inputs.push
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            BUILD_DATE=${{ steps.build_meta.outputs.date }}
+            BUILD_VERSION=${{ inputs.version }}
+            BUILD_REVISION=${{ github.sha }}
+            BASE_IMAGE=${{ steps.base.outputs.image }}
+            BASE_DIGEST=${{ steps.base.outputs.digest }}
+      - name: Install Cosign
+        if: inputs.push
+        uses: sigstore/cosign-installer@v4.1.4
+      - name: Sign image
+        if: inputs.push
+        shell: bash
+        run: cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
+      - name: Attest build provenance
+        if: inputs.push
         uses: actions/attest-build-provenance@v4
-        with: { subject-name: 'ghcr.io/wenisch-tech/${{ matrix.name }}', subject-digest: '${{ steps.build.outputs.digest }}', push-to-registry: true }
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          # Stored next to the image as well, so it travels with copies to other registries.
+          push-to-registry: true
+      # Read from the registry, so the SBOM describes the pushed image and not the local build.
+      - name: Generate SBOM
+        if: inputs.push
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v trivy >/dev/null || { echo "::error::Trivy is not installed"; exit 1; }
+          for attempt in 1 2 3; do
+            if trivy image \
+              --image-src remote \
+              --platform linux/amd64 \
+              --scanners vuln \
+              --format spdx-json \
+              --output sbom.spdx.json \
+              "$IMAGE@${{ steps.push.outputs.digest }}"; then
+              break
+            fi
+            echo "SBOM generation failed (attempt $attempt)" >&2
+            sleep 10
+          done
+          # An SBOM without the OS or the Java packages would be worse than none.
+          for type in ${{ matrix.os-packages }} maven; do
+            jq -e --arg p "pkg:$type/" 'any(.packages[].externalRefs[]?.referenceLocator; startswith($p))' sbom.spdx.json >/dev/null \
+              || { echo "::error::SBOM lists no $type packages"; exit 1; }
+          done
+      - name: Attest SBOM
+        if: inputs.push
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+      - name: Upload SBOM artifact
+        if: inputs.push
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ matrix.name }}-${{ github.run_id }}
+          path: sbom.spdx.json

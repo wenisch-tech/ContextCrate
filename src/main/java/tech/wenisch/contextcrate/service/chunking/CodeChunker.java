@@ -1,9 +1,11 @@
 package tech.wenisch.contextcrate.service.chunking;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.treesitter.TSInputEncoding;
 import org.treesitter.TSNode;
 import org.treesitter.TSParser;
 import org.treesitter.TSTree;
@@ -16,7 +18,7 @@ import org.treesitter.TSTree;
  */
 public final class CodeChunker {
   private static final Logger log = LoggerFactory.getLogger(CodeChunker.class);
-  private static final long PARSE_TIMEOUT_MICROS = 3_000_000L;
+  private static final long PARSE_TIMEOUT_NANOS = 3_000_000_000L;
   private static final int MAX_DEPTH = 6;
   private static volatile boolean nativeBroken;
 
@@ -52,14 +54,24 @@ public final class CodeChunker {
       ChunkOptions options) {
     TSParser parser = new TSParser();
     parser.setLanguage(LanguageRegistry.grammar(language));
-    parser.setTimeoutMicros(PARSE_TIMEOUT_MICROS);
-    TSTree tree = parser.parseString(null, source);
+    TSTree tree = parse(parser, source);
     if (tree == null) return null;
     TSNode root = tree.getRootNode();
     if (root == null || root.isNull() || root.getChildCount() == 0) return null;
     List<Unit> units = new ArrayList<>();
     children(root, lines, "", options, 0, units, lines.length - 1);
     return units;
+  }
+
+  /** Parses with a time limit; null if the parser gave up. */
+  private static TSTree parse(TSParser parser, String source) {
+    byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+    long deadline = System.nanoTime() + PARSE_TIMEOUT_NANOS;
+    return parser.parseWithOptions(new byte[8192], null, (buffer, offset, position) -> {
+      int length = Math.max(0, Math.min(buffer.length, bytes.length - offset));
+      if (length > 0) System.arraycopy(bytes, offset, buffer, 0, length);
+      return length;
+    }, TSInputEncoding.TSInputEncodingUTF8, state -> System.nanoTime() - deadline > 0);
   }
 
   /** Adds one unit per child of {@code parent}; oversize children are split into their members. */
@@ -154,11 +166,11 @@ public final class CodeChunker {
     int row = node.getStartPoint().getRow();
     if (row >= lines.length || node.getEndPoint().getRow() != row) return null;
     String line = lines[row];
-    byte[] bytes = line.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
     int from = Math.min(bytes.length, node.getStartPoint().getColumn());
     int to = Math.min(bytes.length, node.getEndPoint().getColumn());
     if (to <= from) return null;
-    String text = new String(bytes, from, to - from, java.nio.charset.StandardCharsets.UTF_8);
+    String text = new String(bytes, from, to - from, StandardCharsets.UTF_8);
     return text.length() > 120 ? text.substring(0, 120) : text;
   }
 

@@ -9,6 +9,7 @@
 /.vscode/
 *.iml
 *.log
+/.ada/*
 .DS_Store
 dependency-reduced-pom.xml
 mvnw

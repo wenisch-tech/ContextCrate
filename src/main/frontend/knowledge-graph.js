@@ -1,5 +1,5 @@
 import Graph from 'graphology';
-import Sigma from 'sigma';
+import Sigma, { DEFAULT_STYLES } from 'sigma';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
 import FA2Layout from 'graphology-layout-forceatlas2/worker';
 
@@ -14,32 +14,15 @@ const FADED_LIGHT = '#dfe5ee';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isLight = () => document.documentElement.dataset.theme === 'light';
 const token = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-/** Hover/selection label in the page's panel colours (sigma's default is a white box, unreadable on the dark theme). */
-function drawHover(context, data, settings) {
-  const size = settings.labelSize;
-  context.font = `${settings.labelWeight} ${size}px ${settings.labelFont}`;
-  const label = data.label || '';
+/** Hover/selection label backdrop in the page's panel colours (sigma's default is a white box, unreadable on the dark theme). */
+const hoverStyle = () => {
   const ring = token('--color-brand-500', '#6366f1');
-  context.beginPath();
-  context.arc(data.x, data.y, data.size + 3, 0, Math.PI * 2);
-  context.fillStyle = ring;
-  context.fill();
-  if (!label) return;
-  const width = context.measureText(label).width + 14, height = size + 10;
-  const x = data.x + data.size + 6, y = data.y - height / 2;
-  context.beginPath();
-  context.roundRect(x, y, width, height, 6);
-  context.fillStyle = token('--color-ink-900', '#0f172a');
-  context.shadowColor = 'rgba(0, 0, 0, 0.35)';
-  context.shadowBlur = 8;
-  context.fill();
-  context.shadowBlur = 0;
-  context.lineWidth = 1;
-  context.strokeStyle = ring;
-  context.stroke();
-  context.fillStyle = token('--color-ink-100', '#e8eef8');
-  context.fillText(label, x + 7, data.y + size / 3);
-}
+  return {
+    backdropVisibility: 'visible', backdropColor: token('--color-ink-900', '#0f172a'),
+    backdropShadowColor: 'rgba(0, 0, 0, 0.35)', backdropShadowBlur: 8, backdropPadding: 4,
+    backdropBorderColor: ring, backdropBorderWidth: 1, backdropCornerRadius: 6
+  };
+};
 const csrf = () => {
   const t = document.querySelector('meta[name="_csrf"]');
   const h = document.querySelector('meta[name="_csrf_header"]');
@@ -132,30 +115,28 @@ export function knowledgeGraph(crateId) {
 
       const container = this.$refs.canvas;
       renderer = new Sigma(graph, container, {
-        renderEdgeLabels: false,
-        labelRenderedSizeThreshold: 7,
-        labelDensity: 0.6,
-        labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
-        labelSize: 12,
-        labelWeight: '500',
-        labelColor: { color: this.labelColour() },
-        defaultEdgeColor: this.edgeColour(),
-        zIndex: true,
-        defaultDrawNodeHover: drawHover,
-        minCameraRatio: 0.03,
-        maxCameraRatio: 8,
-        nodeReducer: (node, attrs) => this.reduceNode(node, attrs),
-        edgeReducer: (edge, attrs) => this.reduceEdge(edge, attrs)
+        settings: {
+          itemSizesReference: 'screen', // node sizes are pixels, not graph units
+          renderEdgeLabels: false,
+          labelRenderedSizeThreshold: 7,
+          labelDensity: 0.6,
+          minCameraRatio: 0.03,
+          maxCameraRatio: 8,
+          enableNodeDrag: false
+        },
+        styles: {
+          nodes: [DEFAULT_STYLES.nodes, { labelFont: '500 Inter, ui-sans-serif, system-ui, sans-serif', labelSize: 12 }],
+          edges: DEFAULT_STYLES.edges
+        },
+        // Reducers read the theme on every pass, so a refresh is enough after a theme change.
+        nodeReducer: (node, data, attrs) => this.reduceNode(node, data, attrs),
+        edgeReducer: (edge, data) => this.reduceEdge(edge, data)
       });
       renderer.on('clickNode', ({ node }) => this.selectEntity(node));
       renderer.on('clickStage', () => this.clearSelection());
       renderer.on('enterNode', ({ node }) => { hovered = node; container.style.cursor = 'pointer'; renderer.refresh({ skipIndexation: true }); });
       renderer.on('leaveNode', () => { hovered = null; container.style.cursor = ''; renderer.refresh({ skipIndexation: true }); });
-      themeObserver = new MutationObserver(() => {
-        renderer.setSetting('labelColor', { color: this.labelColour() });
-        renderer.setSetting('defaultEdgeColor', this.edgeColour());
-        renderer.refresh();
-      });
+      themeObserver = new MutationObserver(() => renderer.refresh());
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
       this.runLayout();
     },
@@ -186,22 +167,23 @@ export function knowledgeGraph(crateId) {
     labelColour() { return token('--color-ink-100', isLight() ? '#172033' : '#e8eef8'); },
     edgeColour() { return isLight() ? '#c3ccda' : '#344158'; },
 
-    reduceNode(node, attrs) {
-      const out = { ...attrs };
+    reduceNode(node, data, attrs) {
+      const out = { labelColor: this.labelColour() };
       const typeOn = this.types.find(t => t.type === attrs.entityType)?.on !== false;
-      if (!typeOn) { out.hidden = true; return out; }
+      if (!typeOn) { out.visibility = 'hidden'; return out; }
       if (highlight && !highlight.has(node)) { out.color = isLight() ? FADED_LIGHT : FADED_DARK; out.label = ''; out.zIndex = 0; }
-      else if (highlight) { out.zIndex = 1; out.forceLabel = highlight.size <= 40; }
-      if (node === hovered || (this.selected?.kind === 'entity' && this.selected.data.id === node)) { out.highlighted = true; out.forceLabel = true; out.zIndex = 2; }
+      else if (highlight) { out.zIndex = 1; if (highlight.size <= 40) out.labelVisibility = 'visible'; }
+      if (node === hovered || (this.selected?.kind === 'entity' && this.selected.data.id === node))
+        Object.assign(out, hoverStyle(), { labelVisibility: 'visible', depth: 'topNodes', labelDepth: 'topNodes', zIndex: 2 });
       return out;
     },
 
-    reduceEdge(edge, attrs) {
-      const out = { ...attrs };
+    reduceEdge(edge, data) {
+      const out = { color: this.edgeColour() };
       const [s, t] = graph.extremities(edge);
       const focus = hovered || (this.selected?.kind === 'entity' ? this.selected.data.id : null);
-      if (highlight && !(highlight.has(s) && highlight.has(t))) out.hidden = true;
-      else if (focus && (s === focus || t === focus)) { out.color = isLight() ? '#6366f1' : '#a5b4fc'; out.zIndex = 1; }
+      if (highlight && !(highlight.has(s) && highlight.has(t))) out.visibility = 'hidden';
+      else if (focus && (s === focus || t === focus)) { out.color = isLight() ? '#6366f1' : '#a5b4fc'; out.zIndex = 1; out.depth = 'topEdges'; }
       return out;
     },
 
@@ -252,9 +234,9 @@ export function knowledgeGraph(crateId) {
 
     pickMatch(id) { this.matches = []; this.query = ''; this.selectEntity(id); },
 
-    zoomIn() { renderer?.getCamera().animatedZoom({ duration: reducedMotion() ? 0 : 300 }); },
-    zoomOut() { renderer?.getCamera().animatedUnzoom({ duration: reducedMotion() ? 0 : 300 }); },
-    resetView() { renderer?.getCamera().animatedReset({ duration: reducedMotion() ? 0 : 400 }); },
+    zoomIn() { renderer?.getCamera().zoomIn({ duration: reducedMotion() ? 0 : 300 }); },
+    zoomOut() { renderer?.getCamera().zoomOut({ duration: reducedMotion() ? 0 : 300 }); },
+    resetView() { renderer?.getCamera().reset({ duration: reducedMotion() ? 0 : 400 }); },
 
     /** Moves the camera so that the given nodes fill the view. */
     focus(nodes) {

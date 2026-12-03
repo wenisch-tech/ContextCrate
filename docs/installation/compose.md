@@ -19,7 +19,7 @@ The standalone volume includes H2, filesystem artifacts, Lucene, and the local m
 
 ## Distributed Compose
 
-`compose.distributed.yml` starts ContextCrate roles with PostgreSQL, RabbitMQ, MinIO, and OpenSearch in one local Compose project (Elasticsearch, Qdrant or pgvector can replace OpenSearch through Compose profiles, see [Search backends](../search-backends.md)). It is an evaluation topology, not a production installation: its service credentials and disabled OpenSearch security are deliberately convenient for local use.
+`compose.distributed.yml` starts ContextCrate roles with PostgreSQL, RabbitMQ, RustFS, and OpenSearch in one local Compose project (Elasticsearch, Qdrant or pgvector can replace OpenSearch through Compose profiles, see [Search backends](../search-backends.md)). It is an evaluation topology, not a production installation: its service credentials and disabled OpenSearch security are deliberately convenient for local use.
 
 Build the JAR once before starting the stack if it is not already present in `target/`.
 
@@ -28,7 +28,7 @@ Build the JAR once before starting the stack if it is not already present in `ta
 CONTEXTCRATE_ADMIN_PASSWORD=change-me docker compose -f compose.distributed.yml up
 ```
 
-The control plane is available at `http://localhost:8080`. RabbitMQ management is exposed on `http://localhost:15672`, and MinIO Console on `http://localhost:9001`.
+The control plane is available at `http://localhost:8080`. RabbitMQ management is exposed on `http://localhost:15672`, and the RustFS console on `http://localhost:9001`.
 
 Stop the stack with:
 

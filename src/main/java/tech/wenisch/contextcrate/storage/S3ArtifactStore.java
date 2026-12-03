@@ -2,6 +2,7 @@ package tech.wenisch.contextcrate.storage;
 
 import java.io.*;
 import java.net.URI;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -24,6 +25,7 @@ public class S3ArtifactStore implements ArtifactStore {
   private final String prefix;
 
   /** The installation's storage: default credential chain, and the bucket is created when it is missing. */
+  @Autowired
   public S3ArtifactStore(ContextCrateProperties p) {
     var a = p.artifacts();
     var builder =

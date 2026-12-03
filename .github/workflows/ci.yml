@@ -46,7 +46,7 @@ jobs:
   docker:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     needs: [test, versioning]
-    permissions: { contents: read, packages: write, pull-requests: write, id-token: write, attestations: write }
+    permissions: { contents: read, packages: write, pull-requests: write, id-token: write, attestations: write, artifact-metadata: write }
     uses: ./.github/workflows/_docker.yml
     with:
       version: ${{ needs.versioning.outputs.version }}

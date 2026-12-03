@@ -32,13 +32,13 @@ jobs:
           git commit -m "chore(release): ${{ inputs.tag }} [skip ci]" || exit 0
           git pull --rebase origin main
           git push origin HEAD:main
-      - run: mvn -B -DskipTests package org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom
+      - run: mvn -B -DskipTests package org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom
       - run: |
           mkdir release
           cp target/contextcrate-*.jar release/
           cp target/bom.* release/ 2>/dev/null || true
           helm package charts/contextcrate --version '${{ inputs.version }}' --app-version '${{ inputs.version }}' --destination release
-      - uses: sigstore/cosign-installer@v4.1.2
+      - uses: sigstore/cosign-installer@v4.1.4
       - run: |
           for file in release/*; do cosign sign-blob --yes "$file" --bundle "$file.cosign.bundle"; done
       - name: Publish Helm chart archive to charts repository
@@ -69,4 +69,24 @@ jobs:
       - name: Publish Helm chart to OCI registry
         run: helm push release/contextcrate-${{ inputs.version }}.tgz oci://ghcr.io/wenisch-tech/helm-charts
       - uses: softprops/action-gh-release@v3
-        with: { tag_name: '${{ inputs.tag }}', generate_release_notes: true, files: 'release/*' }
+        with:
+          tag_name: ${{ inputs.tag }}
+          generate_release_notes: true
+          files: release/*
+          body: |
+            ## Docker images
+            ```
+            ghcr.io/wenisch-tech/contextcrate:${{ inputs.version }}
+            ghcr.io/wenisch-tech/contextcrate-browser:${{ inputs.version }}
+            ```
+
+            Both images are signed with [Sigstore Cosign](https://docs.sigstore.dev/cosign/overview/) (keyless, GitHub Actions OIDC) and carry signed [SLSA provenance](https://slsa.dev/provenance) and a signed SBOM (SPDX).
+
+            ```bash
+            cosign verify ghcr.io/wenisch-tech/contextcrate:${{ inputs.version }} \
+              --certificate-identity=https://github.com/${{ github.repository }}/.github/workflows/_docker.yml@refs/heads/main \
+              --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+            gh attestation verify oci://ghcr.io/wenisch-tech/contextcrate:${{ inputs.version }} --repo ${{ github.repository }}
+            gh attestation verify oci://ghcr.io/wenisch-tech/contextcrate:${{ inputs.version }} --repo ${{ github.repository }} \
+              --predicate-type https://spdx.dev/Document/v2.3
+            ```
