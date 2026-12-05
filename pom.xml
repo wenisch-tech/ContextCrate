@@ -22,10 +22,10 @@
         <jsoup.version>1.24.1</jsoup.version>
         <lucene.version>10.6.0</lucene.version>
         <playwright.version>1.65.2</playwright.version>
-        <aws.version>2.59.16</aws.version>
+        <aws.version>2.60.0</aws.version>
         <springdoc.version>3.2.1</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
-        <djl.version>0.40.0</djl.version>
+        <djl.version>0.41.0</djl.version>
         <jgit.version>7.8.1.202611041320-r</jgit.version>
         <mockito.version>5.25.0</mockito.version>
         <postgresql.version>42.7.15</postgresql.version>
