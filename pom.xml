@@ -22,7 +22,7 @@
         <jsoup.version>1.24.1</jsoup.version>
         <lucene.version>10.6.1</lucene.version>
         <playwright.version>1.65.2</playwright.version>
-        <aws.version>2.60.2</aws.version>
+        <aws.version>2.60.4</aws.version>
         <springdoc.version>3.2.1</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <djl.version>0.41.0</djl.version>
@@ -35,7 +35,7 @@
         <!-- Overrides spring-boot-dependencies' tomcat.version (11.0.27). -->
         <tomcat.version>11.0.30</tomcat.version>
         <mcp.version>2.1.0</mcp.version>
-        <mcp.sdk.version>2.2.0</mcp.sdk.version>
+        <mcp.sdk.version>2.2.1</mcp.sdk.version>
         <jackson-bom.version>3.3.0</jackson-bom.version>
         <jackson-2-bom.version>2.23.0</jackson-2-bom.version>
         <netty.version>4.2.21.Final</netty.version>
