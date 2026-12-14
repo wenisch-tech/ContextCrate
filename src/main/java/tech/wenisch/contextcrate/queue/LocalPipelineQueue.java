@@ -61,6 +61,14 @@ public class LocalPipelineQueue implements PipelineQueue {
 
   @Override
   @Transactional
+  public void renew(java.util.Collection<UUID> ids) {
+    if (!ids.isEmpty())
+      repository.renewLeases(ids, WorkStatus.PROCESSING,
+          Instant.now().plusSeconds(properties.worker().leaseSeconds()));
+  }
+
+  @Override
+  @Transactional
   public void acknowledge(UUID id) {
     repository
         .findById(id)

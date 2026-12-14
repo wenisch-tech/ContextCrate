@@ -81,15 +81,17 @@ public class QuestionGenerationService {
     Map<UUID, List<String>> result = new LinkedHashMap<>();
     for (var entry : futures.entrySet()) {
       DocumentChunk chunk = entry.getKey();
+      Generated generated;
       try {
-        Generated generated = entry.getValue().get();
-        if (generated.fresh()) save(crateId, chunk, generated.questions(), generated.fingerprint());
-        result.put(chunk.getId(), generated.questions());
+        generated = entry.getValue().get();
       } catch (Exception e) {
         log.warn("Question generation failed; indexing the chunk without questions. crateId={}, chunkId={}", crateId, chunk.getId(), e);
         metrics.count("ingestion.enrichment.chunks", crateId, "outcome", "failed");
-        result.put(chunk.getId(), List.of());
+        generated = Generated.NONE;
       }
+      // Not fail-open: a failed write leaves the surrounding transaction unusable, so the work item must be retried.
+      if (generated.fresh()) save(crateId, chunk, generated.questions(), generated.fingerprint());
+      result.put(chunk.getId(), generated.questions());
     }
     metrics.time("ingestion.enrichment.duration", crateId, System.nanoTime() - started);
     return result;

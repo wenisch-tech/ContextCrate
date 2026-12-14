@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import tech.wenisch.contextcrate.domain.PipelineTypes.*;
@@ -32,6 +33,11 @@ public interface PipelineWorkItemRepository extends JpaRepository<PipelineWorkIt
       @Param("processing") WorkStatus processing,
       @Param("now") Instant now,
       Pageable pageable);
+
+  @Modifying
+  @Query("update PipelineWorkItem w set w.leaseUntil=:until where w.id in :ids and w.status=:processing")
+  int renewLeases(@Param("ids") Collection<UUID> ids, @Param("processing") WorkStatus processing,
+      @Param("until") Instant until);
 
   long countByStageAndStatus(WorkStage stage, WorkStatus status);
 

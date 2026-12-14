@@ -36,6 +36,8 @@ COPY --from=scaffold --chown=65532:65532 /app/data /app/data
 COPY --from=scaffold --chown=65532:65532 /models /models
 COPY --chown=65532:65532 target/contextcrate-*.jar /app/app.jar
 USER 65532:65532
+# The user has no writable home; JGit keeps its filesystem timing cache under this directory.
+ENV XDG_CONFIG_HOME=/tmp/.config
 ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/urandom"
 VOLUME ["/app/data", "/models"]
 EXPOSE 8080

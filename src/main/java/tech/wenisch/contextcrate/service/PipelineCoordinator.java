@@ -41,6 +41,13 @@ public class PipelineCoordinator {
     this.evaluation = evaluation;
   }
   private final ThreadPoolExecutor executor;
+  /** Claimed work that is queued or running here. Its lease is renewed so that nobody claims it a second time. */
+  private final java.util.Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+  private ScheduledExecutorService leaseRenewer;
+  /** Striped by document id: several INDEX items of one document must not write its derived rows at once. */
+  private final java.util.concurrent.locks.Lock[] documentLocks =
+      java.util.stream.Stream.generate(java.util.concurrent.locks.ReentrantLock::new)
+          .limit(64).toArray(java.util.concurrent.locks.Lock[]::new);
   private tech.wenisch.contextcrate.metrics.CrateMetrics cm;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -103,12 +110,51 @@ public class PipelineCoordinator {
             .claim(stage)
             .ifPresent(
                 message -> {
+                  inFlight.add(message.id());
                   try {
-                    executor.execute(() -> process(message));
+                    executor.execute(() -> {
+                      try {
+                        process(message);
+                      } finally {
+                        inFlight.remove(message.id());
+                      }
+                    });
                   } catch (RejectedExecutionException e) {
+                    inFlight.remove(message.id());
                     queue.retry(message.id(), Duration.ZERO, "Local worker queue is full");
                   }
                 });
+  }
+
+  /** A dedicated thread: a long scheduled job elsewhere must not delay renewal past the lease. */
+  @jakarta.annotation.PostConstruct
+  void startLeaseRenewal() {
+    long period = Math.max(1000, properties.worker().leaseSeconds() * 1000L / 3);
+    leaseRenewer = Executors.newSingleThreadScheduledExecutor(r -> {
+      Thread t = new Thread(r, "contextcrate-lease");
+      t.setDaemon(true);
+      return t;
+    });
+    leaseRenewer.scheduleWithFixedDelay(this::renewLeases, period, period, TimeUnit.MILLISECONDS);
+  }
+
+  void renewLeases() {
+    try {
+      if (!inFlight.isEmpty()) queue.renew(java.util.List.copyOf(inFlight));
+    } catch (Exception e) {
+      // Must not escape: an exception would cancel all further renewals.
+      log.warn("Could not renew pipeline work leases: {}", e.toString());
+    }
+  }
+
+  private void index(PipelinePayload payload) throws Exception {
+    var lock = documentLocks[Math.floorMod(payload.entityId().hashCode(), documentLocks.length)];
+    lock.lockInterruptibly();
+    try {
+      indexer.index(payload); // the transaction commits before the lock is released
+    } finally {
+      lock.unlock();
+    }
   }
 
   private boolean supports(WorkStage stage) {
@@ -147,7 +193,7 @@ public class PipelineCoordinator {
         case BROWSER_FETCH -> crawler.fetch(payload, true);
         case PARSE -> parser.parse(payload);
         case EXTRACT -> extractor.extract(payload);
-        case INDEX -> indexer.index(payload);
+        case INDEX -> index(payload);
         case IMAGE_DESCRIBE -> {
           if (imageWorker == null) throw new IllegalStateException("Image worker is unavailable");
           imageWorker.describe(payload);
@@ -212,5 +258,6 @@ public class PipelineCoordinator {
       executor.shutdownNow();
       Thread.currentThread().interrupt();
     }
+    if (leaseRenewer != null) leaseRenewer.shutdownNow(); // last: draining work keeps its lease
   }
 }

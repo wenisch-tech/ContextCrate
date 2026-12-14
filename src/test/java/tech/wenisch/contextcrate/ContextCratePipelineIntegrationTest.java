@@ -36,6 +36,8 @@ class ContextCratePipelineIntegrationTest {
   @Autowired IngestionService ingestion;
   @Autowired NormalizedDocumentRepository documents;
   @Autowired SearchIndex index;
+  @Autowired tech.wenisch.contextcrate.queue.PipelineQueue queue;
+  @Autowired tech.wenisch.contextcrate.repository.PipelineWorkItemRepository workItems;
   private HttpServer server;
 
   @BeforeEach
@@ -69,6 +71,22 @@ class ContextCratePipelineIntegrationTest {
   @AfterEach
   void stop() {
     server.stop(0);
+  }
+
+  @Test
+  void renewingExtendsTheLeaseOfClaimedWork() {
+    var item = new tech.wenisch.contextcrate.domain.PipelineWorkItem(java.util.UUID.randomUUID(),
+        tech.wenisch.contextcrate.domain.PipelineTypes.WorkStage.DISCOVERY, "{}",
+        java.util.UUID.randomUUID(), "lease-test", 0);
+    var first = java.time.Instant.now().plusSeconds(5);
+    item.claim(first);
+    workItems.save(item);
+
+    queue.renew(java.util.List.of(item.getId()));
+
+    org.assertj.core.api.Assertions.assertThat(workItems.findById(item.getId()).orElseThrow().getLeaseUntil())
+        .isAfter(first);
+    workItems.deleteById(item.getId());
   }
 
   @Test
