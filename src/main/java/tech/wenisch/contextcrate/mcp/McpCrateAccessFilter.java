@@ -27,7 +27,7 @@ import tech.wenisch.contextcrate.service.CrateAccessService;
 @Component
 public class McpCrateAccessFilter extends OncePerRequestFilter {
   private static final Pattern CRATE_SCOPED_MCP =
-      Pattern.compile("^/api/v1/crates/([^/]+)/mcp/?$");
+      Pattern.compile("^/api/v1/crates/([^/]+)/(?:memory/)?mcp/?$");
 
   private final CrateAccessService access;
 

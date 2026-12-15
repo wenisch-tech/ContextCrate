@@ -30,25 +30,28 @@ import tools.jackson.databind.json.JsonMapper;
  * server-to-client stream with GET, expect an {@code Mcp-Session-Id}, and negotiate protocol
  * revisions we did not offer. The provider handles all of that, including SSE and session lifetime.
  *
- * <p>Two endpoints, therefore two providers and two server instances — a provider binds to exactly
- * one server. Both are given the same tools. Both live under {@code /api/v1/**}, so they inherit the
+ * <p>Three endpoints, therefore three providers and three server instances — a provider binds to exactly
+ * one server, and a server has one tool list. The two document endpoints are given the same tools; the
+ * memory endpoint has its own, so that its write tools never show up on a document crate. All live under {@code /api/v1/**}, so they inherit the
  * CSRF exemption and the authentication rule already configured in {@code SecurityConfig}.
  */
 @Configuration
 public class McpServerConfig {
   static final String CRATE_SCOPED_ENDPOINT = "/api/v1/crates/{crateId}/mcp";
   static final String GLOBAL_ENDPOINT = "/api/v1/mcp";
+  static final String MEMORY_ENDPOINT = "/api/v1/crates/{crateId}/memory/mcp";
 
   private final McpToolAdapter adapter;
-  private final McpToolCatalog catalog;
+  private final McpToolAdapter memoryAdapter;
   private final String version;
   private final Set<String> allowedOrigins;
 
-  public McpServerConfig(McpToolAdapter adapter, McpToolCatalog catalog,
+  public McpServerConfig(McpToolAdapter adapter, McpMemoryTools memoryTools,
+      tech.wenisch.contextcrate.metrics.CrateMetrics metrics,
       @Value("${contextcrate.version:dev}") String version,
       @Value("${contextcrate.mcp.allowed-origins:}") String allowedOrigins) {
     this.adapter = adapter;
-    this.catalog = catalog;
+    this.memoryAdapter = new McpToolAdapter(memoryTools, metrics);
     this.version = version;
     this.allowedOrigins = Set.of(allowedOrigins.split("\\s*,\\s*")).stream()
         .filter(origin -> !origin.isBlank())
@@ -68,12 +71,12 @@ public class McpServerConfig {
 
   @Bean
   McpSyncServer crateScopedMcpServer(WebMvcStreamableServerTransportProvider crateScopedMcpTransport) {
-    return server(crateScopedMcpTransport);
+    return server(crateScopedMcpTransport, adapter);
   }
 
   @Bean
   McpSyncServer globalMcpServer(WebMvcStreamableServerTransportProvider globalMcpTransport) {
-    return server(globalMcpTransport);
+    return server(globalMcpTransport, adapter);
   }
 
   @Bean
@@ -86,6 +89,21 @@ public class McpServerConfig {
   RouterFunction<ServerResponse> globalMcpRoutes(
       WebMvcStreamableServerTransportProvider globalMcpTransport) {
     return globalMcpTransport.getRouterFunction();
+  }
+
+  @Bean
+  WebMvcStreamableServerTransportProvider memoryMcpTransport(McpJsonMapper jsonMapper) {
+    return provider(jsonMapper, MEMORY_ENDPOINT, McpTransportContextFactory.crateScoped());
+  }
+
+  @Bean
+  McpSyncServer memoryMcpServer(WebMvcStreamableServerTransportProvider memoryMcpTransport) {
+    return server(memoryMcpTransport, memoryAdapter);
+  }
+
+  @Bean
+  RouterFunction<ServerResponse> memoryMcpRoutes(WebMvcStreamableServerTransportProvider memoryMcpTransport) {
+    return memoryMcpTransport.getRouterFunction();
   }
 
   /** The SDK's Jackson binding, on the same Jackson 3 mapper the rest of the HTTP layer uses. */
@@ -104,12 +122,12 @@ public class McpServerConfig {
         .build();
   }
 
-  private McpSyncServer server(WebMvcStreamableServerTransportProvider provider) {
+  private McpSyncServer server(WebMvcStreamableServerTransportProvider provider, McpToolAdapter tools) {
     return McpServer.sync(provider)
         .serverInfo("contextcrate", version)
-        .instructions(catalog.instructions())
+        .instructions(tools.instructions())
         .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
-        .tools(adapter.specifications())
+        .tools(tools.specifications())
         // Run the tool on the calling thread. The adapter restores the security context anyway, so
         // this is belt and braces rather than the only defence.
         .immediateExecution(true)

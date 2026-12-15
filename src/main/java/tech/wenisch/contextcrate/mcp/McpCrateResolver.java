@@ -54,6 +54,15 @@ public class McpCrateResolver {
         .orElseThrow(() -> new UnresolvedCrateException("Unknown crate " + crateId));
   }
 
+  /** The crate of the memory endpoint: readable by the caller, active and of kind memory. */
+  public Crate resolveMemory(UUID pathCrateId) {
+    Crate crate = resolve(pathCrateId, null);
+    if (crate.getKind() != Crate.Kind.MEMORY || crate.getStatus() != Crate.Status.ACTIVE)
+      throw new UnresolvedCrateException(
+          "\"" + crate.getName() + "\" is not an active agent memory crate.");
+    return crate;
+  }
+
   /** The crates this caller may address, honouring the crate-scoped-key special case. */
   public List<Crate> available() {
     Optional<UUID> bound = boundCrateId();
