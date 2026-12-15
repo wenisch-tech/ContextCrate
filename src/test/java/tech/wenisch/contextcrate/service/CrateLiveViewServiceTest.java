@@ -28,8 +28,8 @@ class CrateLiveViewServiceTest {
         .thenReturn(List.of());
     when(documents.findByCrateIdAndIndexedAtGreaterThanEqual(eq(crateId), any())).thenReturn(List.of());
     when(chunks.countByCrateId(crateId)).thenReturn(318L);
-    when(sources.countByCrateId(crateId)).thenReturn(3L);
-    when(sources.countByCrateIdAndEnabledTrue(crateId)).thenReturn(2L);
+    when(sources.countByCrateIdAndConnectorTypeNotIn(org.mockito.ArgumentMatchers.eq(crateId), org.mockito.ArgumentMatchers.anyCollection())).thenReturn(3L);
+    when(sources.countByCrateIdAndEnabledTrueAndConnectorTypeNotIn(org.mockito.ArgumentMatchers.eq(crateId), org.mockito.ArgumentMatchers.anyCollection())).thenReturn(2L);
     when(jobs.countByCrateId(crateId)).thenReturn(5L);
     when(runs.countByCrateIdAndStatusIn(eq(crateId), anyCollection())).thenReturn(1L);
     when(work.countByCrateIdAndStatusIn(eq(crateId), anyCollection())).thenReturn(4L);

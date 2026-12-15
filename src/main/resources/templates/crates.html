@@ -30,6 +30,7 @@
       <div class="panel crate-card flex flex-col gap-4 p-5">
         <div class="flex items-start justify-between gap-2">
           <h2 class="min-w-0 truncate text-lg font-semibold text-white" th:text="${card.crate.name}"></h2>
+          <span th:if="${card.crate.kind.name() == 'MEMORY'}" class="badge text-bg-secondary">AGENT MEMORY</span>
           <span th:if="${card.crate.status.name() != 'ACTIVE'}" class="badge" th:classappend="${card.crate.status.name() == 'PURGE_FAILED'} ? 'text-bg-danger' : (${card.crate.status.name() == 'ARCHIVED'} ? 'text-bg-secondary' : 'text-bg-warning')" th:text="${card.crate.status}"></span>
         </div>
         <p class="crate-card__description" th:text="${card.crate.description ?: 'No description yet.'}"></p>
@@ -74,6 +75,13 @@
             <div class="field span-2">
               <label class="field-label" for="crate-description">Description <span class="font-normal text-ink-500">(optional)</span></label>
               <textarea class="input" id="crate-description" name="description" x-model="description" rows="2" maxlength="2000"></textarea>
+            </div>
+            <div class="field span-2">
+              <label class="field-label" for="crate-kind">Type</label>
+              <select class="input" id="crate-kind" name="kind" x-model="kind">
+                <option value="DOCUMENT">Documents: crawl websites and Git repositories</option>
+                <option value="MEMORY">Agent memory: entries an AI agent stores over MCP</option>
+              </select>
             </div>
           </div>
 

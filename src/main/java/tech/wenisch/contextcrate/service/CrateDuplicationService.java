@@ -51,13 +51,14 @@ public class CrateDuplicationService {
     if (original.getStatus() == Crate.Status.PURGING) throw new IllegalStateException("This crate is being deleted");
     String actor = access.currentUser().getEmail();
 
-    Crate copy = crateService.create(name, description, choice);
+    Crate copy = crateService.create(name, description, choice, original.getKind());
     UUID target = copy.getId();
 
     for (String table : SETTINGS_TABLES) copyRow(table, sourceCrateId, target);
 
     Map<UUID, UUID> sourceIds = new HashMap<>();
     for (Source source : sources.findByCrateIdOrderByCreatedAtDesc(sourceCrateId)) {
+      if (source.getConnectorType() == ConnectorType.MEMORY) continue; // provenance of entries, which are not copied
       UUID id = UUID.randomUUID();
       sourceIds.put(source.getId(), id);
       Source value = new Source(id, target, source.getName(), source.getDescription(), source.getConnectorType(), source.getConfigurationJson());
@@ -66,6 +67,7 @@ public class CrateDuplicationService {
     }
     sources.flush();
     for (IngestionJob job : jobs.findByCrateIdOrderByCreatedAtDesc(sourceCrateId)) {
+      if (!sourceIds.containsKey(job.getSourceId())) continue;
       IngestionJob value = new IngestionJob(UUID.randomUUID(), target, sourceIds.get(job.getSourceId()), job.getName(), job.getConfigurationJson());
       value.update(job.getName(), job.getConfigurationJson(), job.isEnabled(), job.getMode(), job.getCronExpression());
       jobs.save(value);

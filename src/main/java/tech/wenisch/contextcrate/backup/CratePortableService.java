@@ -63,7 +63,7 @@ public class CratePortableService {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     ObjectNode data = mapper.createObjectNode();
     data.set("crate", mapper.valueToTree(Map.of("name", crate.getName(), "description",
-        crate.getDescription() == null ? "" : crate.getDescription())));
+        crate.getDescription() == null ? "" : crate.getDescription(), "kind", crate.getKind().name())));
     data.set("sources", mapper.valueToTree(sources.findByCrateIdOrderByCreatedAtDesc(crateId).stream()
         .map(source -> Map.of("id", source.getId(), "name", source.getName(),
             "description", source.getDescription() == null ? "" : source.getDescription(),
@@ -152,8 +152,9 @@ public class CratePortableService {
   public ImportResult importFrom(Path path) throws Exception {
     Bundle bundle = readBundle(path);
     JsonNode data = mapper.readTree(bundle.entries().get("data.json"));
+    String kind = nullable(data.path("crate"), "kind"); // absent in bundles written before memory crates
     Crate crate = crates.create(text(data.path("crate"), "name") + " (imported)",
-        nullable(data.path("crate"), "description"));
+        nullable(data.path("crate"), "description"), null, kind == null ? Crate.Kind.DOCUMENT : Crate.Kind.valueOf(kind));
     UUID crateId = crate.getId();
     Map<UUID, UUID> sourceIds = new HashMap<>(), jobIds = new HashMap<>(), runIds = new HashMap<>(),
         itemIds = new HashMap<>(), acquisitionIds = new HashMap<>(), documentIds = new HashMap<>(),
@@ -229,6 +230,7 @@ public class CratePortableService {
           : nullable(node, "identityUri");
       int version = node.has("versionNumber") ? node.path("versionNumber").asInt()
           : importedVersions.merge(run.getSourceId() + ":" + identityUri, 1, Integer::sum);
+      if (node.hasNonNull("createdAt")) value.createdAt(mapper.treeToValue(node.get("createdAt"), Instant.class));
       value.assignCrate(crateId);
       value.version(run.getSourceId(), identityUri, version);
       if (node.has("currentVersion")) value.currentVersion(node.path("currentVersion").asBoolean());

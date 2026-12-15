@@ -162,7 +162,7 @@ const SEARCH_BACKENDS = {
 // The form of the create dialog; the administrator's "Duplicate crate" dialog is the same form with another target.
 const crateForm = (config = {}) => ({
   allowStorage: !!config.allowStorage, allowSearch: !!config.allowSearch, allowUnsafe: !!config.allowUnsafe, globalTrust: !!config.globalTrust, searchBackends: SEARCH_BACKENDS,
-  name: '', description: '',
+  name: '', description: '', kind: 'DOCUMENT',
   storage: { mode: 'GLOBAL', endpoint: '', region: 'us-east-1', bucket: '', prefix: '', accessKey: '', secretKey: '', pathStyle: true, trust: false },
   search: { mode: 'GLOBAL', backend: 'elasticsearch', endpoint: '', apiKey: '', username: '', password: '', prefix: '', trust: false },
   tests: { storage: null, searchBackend: null }, testing: { storage: false, searchBackend: false },
@@ -223,7 +223,7 @@ const crateForm = (config = {}) => ({
   async create() {
     if (!this.canCreate) return;
     this.creating = true; this.formError = ''; this.failure.storage = ''; this.failure.searchBackend = '';
-    const body = { name: this.name.trim(), description: this.description.trim() };
+    const body = { name: this.name.trim(), description: this.description.trim(), kind: this.kind };
     if (this.storage.mode === 'S3') body.storage = this.storagePayload();
     if (this.search.mode === 'CUSTOM') body.searchBackend = this.searchPayload();
     try {

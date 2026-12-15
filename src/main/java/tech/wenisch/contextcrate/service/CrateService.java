@@ -153,13 +153,20 @@ public class CrateService {
 
   @Transactional
   public Crate create(String name, String description, tech.wenisch.contextcrate.backend.BackendChoice choice) {
+    return create(name, description, choice, Crate.Kind.DOCUMENT);
+  }
+
+  /** @param kind what the crate holds; {@code null} means documents. It cannot be changed later. */
+  @Transactional
+  public Crate create(String name, String description, tech.wenisch.contextcrate.backend.BackendChoice choice, Crate.Kind kind) {
+    Crate.Kind crateKind = kind == null ? Crate.Kind.DOCUMENT : kind;
     AppUser user = access.currentUser();
     if (!canCreate()) throw new org.springframework.security.access.AccessDeniedException("Crate creation is restricted");
     UUID crateId = UUID.randomUUID();
     CrateBackendSettings backend = validatedBackends(choice, crateId);
     // Flushed rather than saved: initializeConfiguration writes through JdbcTemplate, which does
     // not trigger a Hibernate flush, so the crate row must already exist for its foreign keys.
-    Crate crate = crates.saveAndFlush(new Crate(crateId, name, description, user.getId()));
+    Crate crate = crates.saveAndFlush(new Crate(crateId, name, description, user.getId(), crateKind));
     if (backend != null) {
       backendSettings.save(backend);
       if (routingStore != null) routingStore.invalidate(crateId);
@@ -167,6 +174,7 @@ public class CrateService {
     }
     members.save(new CrateMember(crate.getId(), user.getId(), CrateMember.Role.OWNER, user.getId()));
     initializeConfiguration(crate.getId());
+    if (crateKind == Crate.Kind.MEMORY) applyMemoryProfile(crate.getId());
     audits.save(new AuditLog(crate.getId(), user.getEmail(), "CRATE_CREATED", crate.getId().toString(), name));
     if (user.isOnboardingCrateCreationRequired()) {
       user.completeOnboardingCrateCreation();
@@ -223,6 +231,14 @@ public class CrateService {
           configuration_fingerprint, document_count, created_at, activated_at)
         values (?, 1, 'ACTIVE', 'initial', 0, current_timestamp, current_timestamp)
         """, crateId);
+  }
+
+  /**
+   * The retrieval profile of a memory crate: hybrid search over the verbatim text. Everything that would call a language
+   * model on write (graph, enrichment, summaries, captions, headers) is off already; image indexing has to be switched off.
+   */
+  private void applyMemoryProfile(UUID crateId) {
+    jdbc.update("update crate_rag_settings set retrieval_mode = 'hybrid', image_indexing_enabled = false where crate_id = ?", crateId);
   }
 
   private UUID defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind kind) {

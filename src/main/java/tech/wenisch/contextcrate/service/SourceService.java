@@ -26,9 +26,19 @@ public class SourceService {
     this.audits = audits;
   }
 
+  private CrateRepository crates;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setCrates(CrateRepository crates) {
+    this.crates = crates;
+  }
+
   @Transactional
   public Source create(UUID crateId, String name, String description, ConnectorType type,
       SourceConfiguration config) {
+    if (type.internal()) throw new IllegalArgumentException("connector type " + type + " is internal");
+    if (crates != null && crates.findById(crateId).map(crate -> crate.getKind() == Crate.Kind.MEMORY).orElse(false))
+      throw new IllegalStateException("A memory crate has no document sources");
     validate(type, config);
     Source value = sources.save(new Source(UUID.randomUUID(), crateId, name, description, type,
         codec.write(config)));
@@ -55,7 +65,7 @@ public class SourceService {
   }
 
   public List<Source> list(UUID crateId) {
-    return sources.findByCrateIdOrderByCreatedAtDesc(crateId).stream().filter(s -> s.getConnectorType() != ConnectorType.FEEDBACK).toList();
+    return sources.findByCrateIdOrderByCreatedAtDesc(crateId).stream().filter(s -> !s.getConnectorType().internal()).toList();
   }
 
   public Source require(UUID crateId, UUID id) {

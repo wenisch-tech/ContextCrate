@@ -137,7 +137,7 @@ public class UiController {
 
   @GetMapping("/sources/new")
   String newSource(Model model) {
-    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> t != ConnectorType.FEEDBACK).toList());
+    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> !t.internal()).toList());
     return "source-form";
   }
 
@@ -172,7 +172,7 @@ public class UiController {
     model.addAttribute("source", source);
     model.addAttribute("config", sourceCodec.read(source.getConfigurationJson(),
         source.getConnectorType()).withoutSecrets());
-    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> t != ConnectorType.FEEDBACK).toList());
+    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> !t.internal()).toList());
     return "source-form";
   }
 
