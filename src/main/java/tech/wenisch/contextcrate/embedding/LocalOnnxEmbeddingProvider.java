@@ -53,7 +53,8 @@ public class LocalOnnxEmbeddingProvider implements EmbeddingProvider {
     if (Files.isRegularFile(root.resolve("tokenizer.json")) && (Files.isRegularFile(root.resolve("onnx/model_quantized.onnx")) || Files.isRegularFile(root.resolve("onnx/model.onnx")))) return;
     if (config.localModelPath() != null) return;
     Files.createDirectories(root.resolve("onnx"));
-    HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(120)).build();
+    // Model hosts such as Hugging Face answer with a redirect to the file itself.
+    HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(120)).build();
     download(client, "tokenizer.json", root.resolve("tokenizer.json"));
     download(client, "config.json", root.resolve("config.json"));
     download(client, "onnx/model_quantized.onnx", root.resolve("onnx/model_quantized.onnx"));

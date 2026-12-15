@@ -37,9 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class McpToolAdapter {
-  private final McpTools tools;
-  private final McpCrateResolver crates;
-  private final McpToolCatalog catalog;
+  private final McpToolSet set;
   private final JsonMapper mapper = JsonMapper.builder().build();
   private CrateMetrics metrics = CrateMetrics.noop();
 
@@ -48,16 +46,25 @@ public class McpToolAdapter {
     this.metrics = metrics;
   }
 
+  /** The adapter of the document tools. */
+  @org.springframework.beans.factory.annotation.Autowired
   public McpToolAdapter(McpTools tools, McpCrateResolver crates, McpToolCatalog catalog) {
-    this.tools = tools;
-    this.crates = crates;
-    this.catalog = catalog;
+    this.set = new DocumentTools(tools, crates, catalog);
+  }
+
+  McpToolAdapter(McpToolSet set, CrateMetrics metrics) {
+    this.set = set;
+    this.metrics = metrics;
+  }
+
+  String instructions() {
+    return set.instructions();
   }
 
   /** Every tool, ready to be registered on a server. */
   public List<McpServerFeatures.SyncToolSpecification> specifications() {
     List<McpServerFeatures.SyncToolSpecification> specifications = new ArrayList<>();
-    for (Map<String, Object> definition : catalog.tools()) {
+    for (Map<String, Object> definition : set.definitions()) {
       String name = String.valueOf(definition.get("name"));
       @SuppressWarnings("unchecked")
       Map<String, Object> schema = (Map<String, Object>) definition.get("inputSchema");
@@ -85,7 +92,9 @@ public class McpToolAdapter {
     String outcome = "ok";
     UUID[] crateSeen = {pathCrateId};
     try {
-      var result = result(run(name, pathCrateId, request, crateSeen));
+      JsonNode arguments = mapper.valueToTree(
+          request.arguments() == null ? Map.of() : request.arguments());
+      var result = result(set.call(name, pathCrateId, arguments, crateSeen));
       if (Boolean.TRUE.equals(result.isError())) outcome = "tool_error";
       return result;
     } catch (AccessDeniedException denied) {
@@ -110,28 +119,6 @@ public class McpToolAdapter {
     }
   }
 
-  private Map<String, Object> run(
-      String name, UUID pathCrateId, McpSchema.CallToolRequest request, UUID[] crateSeen)
-      throws Exception {
-    JsonNode arguments = mapper.valueToTree(
-        request.arguments() == null ? Map.of() : request.arguments());
-
-    if (name.equals("list_crates")) return tools.listCrates(crates.available());
-
-    String requested = arguments.hasNonNull("crate") ? arguments.get("crate").asString() : null;
-    Crate crate = crates.resolve(pathCrateId, requested);
-    crateSeen[0] = crate.getId();
-
-    return switch (name) {
-      case "search_crate" -> tools.search(crate, arguments);
-      case "ask_crate" -> tools.ask(crate, arguments);
-      case "fetch_document" -> tools.fetchDocument(crate, arguments);
-      case "list_documents" -> tools.listDocuments(crate, arguments);
-      case "list_sources" -> tools.listSources(crate);
-      default -> McpProtocol.toolFailure("Unknown tool " + name);
-    };
-  }
-
   /** Converts the tools' neutral result map into the protocol's own result object. */
   static McpSchema.CallToolResult result(Map<String, Object> payload) {
     @SuppressWarnings("unchecked")
@@ -144,5 +131,36 @@ public class McpToolAdapter {
     Object structured = payload.get(McpProtocol.STRUCTURED_CONTENT);
     if (structured != null) builder.structuredContent(structured);
     return builder.build();
+  }
+
+  private record DocumentTools(McpTools tools, McpCrateResolver crates, McpToolCatalog catalog) implements McpToolSet {
+    @Override
+    public List<Map<String, Object>> definitions() {
+      return catalog.tools();
+    }
+
+    @Override
+    public String instructions() {
+      return catalog.instructions();
+    }
+
+    @Override
+    public Map<String, Object> call(String name, UUID pathCrateId, JsonNode arguments, UUID[] crateSeen)
+        throws Exception {
+      if (name.equals("list_crates")) return tools.listCrates(crates.available());
+
+      String requested = arguments.hasNonNull("crate") ? arguments.get("crate").asString() : null;
+      Crate crate = crates.resolve(pathCrateId, requested);
+      crateSeen[0] = crate.getId();
+
+      return switch (name) {
+        case "search_crate" -> tools.search(crate, arguments);
+        case "ask_crate" -> tools.ask(crate, arguments);
+        case "fetch_document" -> tools.fetchDocument(crate, arguments);
+        case "list_documents" -> tools.listDocuments(crate, arguments);
+        case "list_sources" -> tools.listSources(crate);
+        default -> McpProtocol.toolFailure("Unknown tool " + name);
+      };
+    }
   }
 }

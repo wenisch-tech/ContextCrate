@@ -8,11 +8,14 @@ import java.util.UUID;
 @Table(name = "crate")
 public class Crate {
   public enum Status { ACTIVE, ARCHIVING, ARCHIVED, PURGING, PURGE_FAILED }
+  /** What the crate holds: crawled documents, or the verbatim memory entries of an agent. Set once. */
+  public enum Kind { DOCUMENT, MEMORY }
 
   @Id private UUID id;
   @Column(nullable = false, length = 200) private String name;
   @Column(length = 2000) private String description;
   @Enumerated(EnumType.STRING) @Column(nullable = false, length = 32) private Status status;
+  @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16, updatable = false) private Kind kind = Kind.DOCUMENT;
   @Column(name = "created_by") private UUID createdBy;
   @Column(name = "active_index_generation", nullable = false) private int activeIndexGeneration;
   @Column(name = "created_at", nullable = false) private Instant createdAt;
@@ -29,6 +32,11 @@ public class Crate {
     this.activeIndexGeneration = 1;
     this.createdAt = Instant.now();
     this.updatedAt = createdAt;
+  }
+
+  public Crate(UUID id, String name, String description, UUID createdBy, Kind kind) {
+    this(id, name, description, createdBy);
+    this.kind = java.util.Objects.requireNonNull(kind, "kind");
   }
 
   public void update(String name, String description) {
@@ -63,7 +71,12 @@ public class Crate {
     if (status != Status.ACTIVE) throw new IllegalStateException("Crate is not active");
   }
 
+  public void requireMemory() {
+    if (kind != Kind.MEMORY) throw new IllegalStateException("Crate is not an agent memory crate");
+  }
+
   public UUID getId() { return id; }
+  public Kind getKind() { return kind; }
   public String getName() { return name; }
   public String getDescription() { return description; }
   public Status getStatus() { return status; }

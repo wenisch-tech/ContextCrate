@@ -26,6 +26,7 @@ public class CrateLiveViewService {
   private final SourceItemRepository frontier;
   private final AcquisitionRecordRepository acquisitions;
   private final SearchIndex index;
+  private static final List<ConnectorType> INTERNAL = Arrays.stream(ConnectorType.values()).filter(ConnectorType::internal).toList();
   private final Map<UUID, CachedAnalytics> analyticsCache = new java.util.concurrent.ConcurrentHashMap<>();
 
   public CrateLiveViewService(NormalizedDocumentRepository documents,
@@ -41,7 +42,7 @@ public class CrateLiveViewService {
   public CrateLiveSnapshot snapshot(UUID crateId, UUID runId) {
     var metrics = new CrateLiveSnapshot.Metrics(
         documents.countByCrateIdAndCurrentVersionTrue(crateId), chunks.countByCrateId(crateId),
-        sources.countByCrateId(crateId), jobs.countByCrateId(crateId),
+        sources.countByCrateIdAndConnectorTypeNotIn(crateId, INTERNAL), jobs.countByCrateId(crateId),
         runs.countByCrateIdAndStatusIn(crateId, List.of(RunStatus.RUNNING, RunStatus.PAUSED)),
         work.countByCrateIdAndStatusIn(crateId, List.of(WorkStatus.FAILED, WorkStatus.DEAD_LETTERED)),
         documents.countByCrateIdAndCurrentVersionTrueAndIndexedFalse(crateId));
@@ -111,7 +112,7 @@ public class CrateLiveViewService {
     return new CrateLiveSnapshot.DashboardAnalytics(
         activity(documents.countByCrateIdAndCurrentVersionTrue(crateId), created.stream()
             .map(NormalizedDocument::getCreatedAt).toList(), currentHour),
-        sourceActivity(sources.countByCrateIdAndEnabledTrue(crateId), monitored, currentHour),
+        sourceActivity(sources.countByCrateIdAndEnabledTrueAndConnectorTypeNotIn(crateId, INTERNAL), monitored, currentHour),
         activity(0, indexed.stream().map(NormalizedDocument::getIndexedAt).toList(), currentHour));
   }
 

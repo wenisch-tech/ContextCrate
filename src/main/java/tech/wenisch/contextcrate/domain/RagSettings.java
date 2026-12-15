@@ -106,6 +106,9 @@ public class RagSettings {
     this.imageMaxPerRun=Math.max(1,Math.min(maxPerRun,5000));this.imageMaxBytes=Math.max(10_000,Math.min(maxBytes,20_000_000));
     this.imageMinSize=Math.max(1,Math.min(minSize,2000));this.imageSkipPatterns=skipPatterns==null?"":skipPatterns.strip();
   }
+  /** Memory crates: how an entry is turned into the records to save. */
+  @Column(name="memory_strategy",nullable=false,length=32) private String memoryStrategy="raw";
+  public String getMemoryStrategy(){return memoryStrategy;}
   protected RagSettings() {}
   public RagSettings(boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(CrateIds.LEGACY,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }
   public RagSettings(java.util.UUID crateId,boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(crateId,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }

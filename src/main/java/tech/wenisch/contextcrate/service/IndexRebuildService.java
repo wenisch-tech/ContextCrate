@@ -53,11 +53,11 @@ public class IndexRebuildService {
     var record=generations.save(new CrateIndexGeneration(crateId,generation,
         fingerprint(embedding.toString()+":"+ragSettings.getRetrievalStrategy()+":"+ragSettings.getPropositionFailurePolicy()+(ContextHeaderService.enabled(ragSettings.getContextHeaderVariant())?":header:"+ragSettings.getContextHeaderVariant()+":"+ragSettings.getContextHeaderWords()+":"+answer.baseUrl()+":"+answer.model():"")+(ragSettings.isEnrichmentEnabled()?":enrich:"+ragSettings.getEnrichmentQuestions()+":"+answer.baseUrl()+":"+answer.model():"")+(ragSettings.isCaptionsEnabled()?":captions:"+CaptionService.PROMPT_VERSION+":"+answer.baseUrl()+":"+answer.model():"")+(ragSettings.isGraphExtractionEnabled()?":graph:"+tech.wenisch.contextcrate.graph.GraphExtractionService.PROMPT_VERSION+":"+answer.baseUrl()+":"+answer.model():"")+(ragSettings.isHierarchicalEnabled()?":hier:"+SectionSummaryService.SECTION_DEPTH+":"+answer.baseUrl()+":"+answer.model():"")+":"+("proposition".equals(ragSettings.getRetrievalStrategy())?answer.baseUrl()+":"+answer.model():"")),embedding.provider()+":"+embedding.localModelId()+":"+embedding.openaiModel(),
         embedding.openaiDimensions()));
-    long count=0;
+    long count=0;var written=new java.util.ArrayList<UUID>();
     try(var ignored=CrateContext.use(crateId)){
       for(var document:documents.findByCrateIdAndCurrentVersionTrue(crateId)){
         index.upsertGeneration(crateId,generation,document,
-            retrieval.prepare(crateId,document,chunks.findByDocumentIdOrderByOrdinal(document.getId())));count++;
+            retrieval.prepare(crateId,document,chunks.findByDocumentIdOrderByOrdinal(document.getId())));count++;written.add(document.getId());
       }
       index.commitGeneration(crateId,generation);
       long finalCount=count;
@@ -71,6 +71,8 @@ public class IndexRebuildService {
         record.activate(finalCount);generations.save(record);
         crate.activateGeneration(generation);crates.save(crate);
       });
+      // Deletions during the rebuild only reached the old generation; repeat them on the one that is active now.
+      for(UUID id:written)if(!documents.existsById(id))index.delete(crateId,id);
       return count;
     }catch(Exception e){
       transactions.executeWithoutResult(status->{record.fail(e);generations.save(record);});

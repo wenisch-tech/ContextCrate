@@ -42,8 +42,9 @@ public class RunCompletionMonitor {
   @Scheduled(fixedDelay = 1000)
   @Transactional
   public void completeFinishedRuns() {
-    for (var run : runs.findTop20ByOrderByStartedAtDesc())
-      if (run.getStatus() == RunStatus.RUNNING && frontier.countByRunId(run.getId()) > 0) {
+    // Selected by status: a window over the newest runs would lose running ones behind the runs of memory writes.
+    for (var run : runs.findByStatus(RunStatus.RUNNING))
+      if (frontier.countByRunId(run.getId()) > 0) {
         // A fetch that keeps failing (site down, TLS error, ...) is the remote site's problem, so
         // it only degrades the run to a warning. A dead-lettered parse/index task means documents
         // were lost, which stays a failure.

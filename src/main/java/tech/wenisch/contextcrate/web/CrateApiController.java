@@ -19,7 +19,7 @@ public class CrateApiController {
   @org.springframework.beans.factory.annotation.Autowired(required=false) void setDuplication(CrateDuplicationService duplication){this.duplication=duplication;}
   @GetMapping public List<Crate> list(){return crates.accessible();}
   @PostMapping @ResponseStatus(HttpStatus.CREATED)
-  public Crate create(@RequestBody CrateRequest request){return crates.create(request.name(),request.description(),new tech.wenisch.contextcrate.backend.BackendChoice(request.storage(),request.searchBackend()));}
+  public Crate create(@RequestBody CrateRequest request){return crates.create(request.name(),request.description(),new tech.wenisch.contextcrate.backend.BackendChoice(request.storage(),request.searchBackend()),request.kind());}
   /** Copies the configuration (sources, jobs, settings and their secrets) of a crate into a new, empty crate. Global administrators only. */
   @PostMapping("/{crateId}/duplicate") @ResponseStatus(HttpStatus.CREATED)
   public Crate duplicate(@PathVariable UUID crateId,@RequestBody CrateRequest request){return duplication.duplicate(crateId,request.name(),request.description(),new tech.wenisch.contextcrate.backend.BackendChoice(request.storage(),request.searchBackend()));}
@@ -44,8 +44,8 @@ public class CrateApiController {
   public void delete(@PathVariable UUID crateId,@RequestBody PurgeRequest request){lifecycle.delete(crateId,request.confirmation());}
   @PostMapping("/{crateId}/purge") @ResponseStatus(HttpStatus.ACCEPTED)
   public void purge(@PathVariable UUID crateId,@RequestBody PurgeRequest request){lifecycle.purge(crateId,request.confirmation());}
-  public record CrateRequest(String name,String description,tech.wenisch.contextcrate.backend.BackendChoice.StorageChoice storage,tech.wenisch.contextcrate.backend.BackendChoice.SearchChoice searchBackend){
-    public CrateRequest(String name,String description){this(name,description,null,null);}
+  public record CrateRequest(String name,String description,tech.wenisch.contextcrate.backend.BackendChoice.StorageChoice storage,tech.wenisch.contextcrate.backend.BackendChoice.SearchChoice searchBackend,Crate.Kind kind){
+    public CrateRequest(String name,String description){this(name,description,null,null,null);}
   }
   public record MemberRequest(String email,CrateMember.Role role){}
   public record PurgeRequest(String confirmation){}

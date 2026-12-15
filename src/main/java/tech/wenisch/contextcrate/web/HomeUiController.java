@@ -27,8 +27,9 @@ public class HomeUiController {
     populate(model);return "crates";
   }
   @GetMapping("/crates") String list(Model model){populate(model);return "crates";}
-  @PostMapping("/crates") String create(@RequestParam String name,@RequestParam(defaultValue="")String description){
-    return "redirect:/crates/"+crates.create(name,description).getId();
+  @PostMapping("/crates") String create(@RequestParam String name,@RequestParam(defaultValue="")String description,
+      @RequestParam(defaultValue="DOCUMENT")tech.wenisch.contextcrate.domain.Crate.Kind kind){
+    return "redirect:/crates/"+crates.create(name,description,null,kind).getId();
   }
   private void populate(Model model){
     List<CrateOverviewService.CrateCard> cards=overview.accessible();

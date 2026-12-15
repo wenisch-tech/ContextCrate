@@ -179,6 +179,9 @@ public class NormalizedDocument {
     return createdAt;
   }
 
+  /** Keeps the original time when a document is restored from a bundle. */
+  public void createdAt(Instant value) { createdAt = java.util.Objects.requireNonNull(value); }
+
   public void indexed() {
     indexed = true;
     indexedAt = Instant.now();
