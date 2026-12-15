@@ -184,6 +184,9 @@ public class PipelineCoordinator {
       }
       if (!message.crateId().equals(crateId))
         throw new IllegalArgumentException("Queue envelope and payload use different crates");
+      // Handlers and everything they call resolve per-crate settings from this context; without it a worker thread
+      // would silently use the legacy crate.
+      try (var ignoredCrate = tech.wenisch.contextcrate.config.CrateContext.use(crateId)) {
       switch (message.stage()) {
         case WEB_FETCH -> crawler.fetch(payload, false);
         case GIT_FETCH -> {
@@ -203,6 +206,7 @@ public class PipelineCoordinator {
           evaluation.evaluate(crateId, payload.entityId());
         }
         case DISCOVERY -> {}
+      }
       }
       queue.acknowledge(message.id());
       log.info("Pipeline work completed: id={}, stage={}, run={}, crate={}, attempt={}",

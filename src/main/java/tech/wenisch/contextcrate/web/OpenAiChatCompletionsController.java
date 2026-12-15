@@ -114,7 +114,7 @@ public class OpenAiChatCompletionsController {
     var emitter = new SseEmitter(180_000L);
     CompletableFuture.runAsync(
         () -> {
-          try {
+          try (var ignoredCrate = tech.wenisch.contextcrate.config.CrateContext.use(crateId)) {
             // The role arrives first so a client can render the assistant turn before content.
             send(emitter, chunk(id, model, new Delta("assistant", null), null));
             String text = answerText(prepared, feedbackBase);

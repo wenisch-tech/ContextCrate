@@ -265,10 +265,14 @@ public class DocumentParser {
     var semantic = output.semantic();
     if (!semantic.enabled()) return new Packed(BlockPacker.pack(blocks, options), "", null, semantic);
     var embedding = providers.effectiveEmbedding(run.getCrateId());
+    boolean embeddingsAvailable;
+    try (var ignored = tech.wenisch.contextcrate.config.CrateContext.use(run.getCrateId())) {
+      embeddingsAvailable = embeddings != null && embeddings.available();
+    }
     String fingerprint = "semantic:" + semantic.describe() + ":" + semantic.minChars() + ":"
         + options.size() + ":" + options.overlap() + ":" + embedding.provider() + ":"
         + embedding.localModelId() + ":" + embedding.openaiModel();
-    if (embeddings == null || !embeddings.available()) {
+    if (!embeddingsAvailable) {
       cm.count("ingestion.semantic.fallback", run.getCrateId(), "reason", "unavailable");
       return new Packed(BlockPacker.pack(blocks, options), "semantic-fallback",
           SemanticChunker.Stats.fallback("unavailable", 0), semantic);

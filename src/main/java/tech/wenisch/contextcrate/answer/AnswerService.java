@@ -82,6 +82,8 @@ public class AnswerService {
     this.index=index;this.chunks=chunks;this.provider=provider;this.audits=audits;this.config=properties.answering();this.settings=settings;
     var retrieval=properties.retrieval();if(retrieval!=null)this.rrfConstant=retrieval.rrfConstant();
   }
+  /** The answer model of one crate; the lookup is crate-scoped, so it must not run on the default (legacy) context. */
+  private String modelName(UUID crateId){try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){String m=provider.model();return m==null?"unconfigured":m;}catch(RuntimeException e){return "unconfigured";}}
   public boolean available(UUID crateId){try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){return provider.available();}}
   public Prepared prepare(Request request) throws Exception {
     if(request==null||request.crateId()==null)return prepareInCrate(request);
@@ -298,7 +300,7 @@ public class AnswerService {
       // RAG evaluation: a non-blocking hand-over; the answer is never delayed or affected by it.
       if(evaluation!=null){try{evaluation.offer(prepared,result.text());}catch(RuntimeException evaluationFailure){}}
       return result;
-    } finally { metrics.count("answer.verification",prepared.crateId(),"status",verification);metrics.time("answer.duration",prepared.crateId(),System.nanoTime()-totalStarted,"transformed",transformed,"success",String.valueOf(success));audits.save(new AuditLog(prepared.crateId(),prepared.actor(),"ANSWER_GENERATED",provider.model()==null?"unconfigured":provider.model(),"mode="+prepared.mode()+", sources="+prepared.sources().size()+", verification="+verification+", success="+success+", transform="+(prepared.transformations().isEmpty()?"none":String.join("+",prepared.transformations()))+", hyde="+prepared.hydeQueries()+", latencyMs="+Duration.between(started,Instant.now()).toMillis())); }
+    } finally { metrics.count("answer.verification",prepared.crateId(),"status",verification);metrics.time("answer.duration",prepared.crateId(),System.nanoTime()-totalStarted,"transformed",transformed,"success",String.valueOf(success));audits.save(new AuditLog(prepared.crateId(),prepared.actor(),"ANSWER_GENERATED",modelName(prepared.crateId()),"mode="+prepared.mode()+", sources="+prepared.sources().size()+", verification="+verification+", success="+success+", transform="+(prepared.transformations().isEmpty()?"none":String.join("+",prepared.transformations()))+", hyde="+prepared.hydeQueries()+", latencyMs="+Duration.between(started,Instant.now()).toMillis())); }
   }
   /** Compatibility method; verified answers are now delivered as one completed delta. */
   public void stream(Prepared prepared, java.util.function.Consumer<String> delta) throws Exception { delta.accept(generate(prepared).text()); }

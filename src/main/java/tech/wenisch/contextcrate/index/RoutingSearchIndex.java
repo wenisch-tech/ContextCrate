@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import tech.wenisch.contextcrate.config.ContextCrateProperties;
+import tech.wenisch.contextcrate.config.CrateContext;
 import tech.wenisch.contextcrate.domain.CrateBackendSettings;
 import tech.wenisch.contextcrate.domain.NormalizedDocument;
 import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
@@ -100,15 +101,15 @@ public class RoutingSearchIndex implements SearchIndex, DisposableBean {
     }
   }
 
-  @Override public void initialize(UUID crateId) throws IOException, InterruptedException { delegate(crateId).initialize(crateId); }
+  @Override public void initialize(UUID crateId) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).initialize(crateId); } }
   @Override public void upsert(NormalizedDocument document, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException { delegate(document.getCrateId()).upsert(document, chunks); }
   @Override public void upsertGeneration(UUID crateId, int generation, NormalizedDocument document, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException { delegate(crateId).upsertGeneration(crateId, generation, document, chunks); }
   @Override public SearchResults search(SearchRequest request) throws IOException, InterruptedException { return delegate(request.crateId()).search(request); }
   @Override public void delete(UUID crateId, UUID documentId) throws IOException, InterruptedException { delegate(crateId).delete(crateId, documentId); }
-  @Override public void commit(UUID crateId) throws IOException, InterruptedException { delegate(crateId).commit(crateId); }
-  @Override public void commitGeneration(UUID crateId, int generation) throws IOException, InterruptedException { delegate(crateId).commitGeneration(crateId, generation); }
+  @Override public void commit(UUID crateId) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).commit(crateId); } }
+  @Override public void commitGeneration(UUID crateId, int generation) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).commitGeneration(crateId, generation); } }
   @Override public void deleteGeneration(UUID crateId, int generation) throws IOException, InterruptedException { delegate(crateId).deleteGeneration(crateId, generation); }
-  @Override public IndexHealth health(UUID crateId) { return delegate(crateId).health(crateId); }
+  @Override public IndexHealth health(UUID crateId) { try (var ignored = CrateContext.use(crateId)) { return delegate(crateId).health(crateId); } }
   @Override public void deleteNamespace(UUID crateId) throws IOException, InterruptedException { delegate(crateId).deleteNamespace(crateId); }
 
   @Override
