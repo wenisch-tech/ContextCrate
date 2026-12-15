@@ -21,7 +21,7 @@ class SourceApiControllerTest {
         codec.write(SourceConfiguration.git("https://example.com/repo.git")));
     when(service.require(crateId, sourceId)).thenReturn(source);
 
-    var response = new SourceApiController(service, codec, access).get(crateId, sourceId);
+    var response = new SourceApiController(service, codec, access, mock(IngestionDeletionService.class)).get(crateId, sourceId);
 
     assertThat(response.configuration().git().repositoryUrl()).isEqualTo("https://example.com/repo.git");
     verify(access).require(crateId, CrateMember.Role.VIEWER);
