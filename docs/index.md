@@ -78,6 +78,7 @@ Not sure where to begin?
   [Deployment](deployment.md) and [Security](security.md).
 - **"I want better answers."** See [Parsing](features/parsing.md), [Chunking](features/chunking.md),
   [Retrieval](features/retrieval.md) and [Answers](answers.md).
+- **"I want my agent to remember things."** See [Agent memory](features/agent-memory.md).
 - **"I want to connect an assistant or app."** See [MCP](integrations/mcp.md), the
   [OpenAI-compatible endpoint](integrations/openai.md) and the [REST API](api.md).
 - **"Something is wrong."** See [Troubleshooting](troubleshooting.md).

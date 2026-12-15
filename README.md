@@ -40,6 +40,7 @@ Every option is switchable per crate or ingestion job, off by default, and docum
 
 | Option | What it does |
 |---|---|
+| [Agent memory](docs/features/agent-memory.md) | Stores what an AI agent sends, word for word, and recalls it over MCP. |
 | [Structure-aware chunking](docs/features/chunking.md) | Splits by headings, paragraphs and code blocks instead of at a fixed position; configurable size and overlap per ingestion job. |
 | [Semantic chunking](docs/features/semantic-chunking.md) | Embeds every sentence and cuts where the topic changes, using a percentile, standard-deviation or interquartile-range threshold. |
 | [Contextual chunk headers](docs/features/contextual-headers.md) | Puts an LLM-written title, summary and section path in front of each chunk before it is embedded, so fragments keep their context. |

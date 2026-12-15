@@ -13,8 +13,9 @@ For a plain OpenAI-compatible chat endpoint instead — fewer tools, but works w
 | --- | --- | --- |
 | `/api/v1/crates/{crateId}/mcp` | fixed by the path | One crate per client entry. Pairs with a crate-scoped API key. |
 | `/api/v1/mcp` | chosen per call | One entry for several crates. Needs a personal key, or a crate-scoped key that pins the crate. |
+| `/api/v1/crates/{crateId}/memory/mcp` | fixed by the path | [Agent memory](../features/agent-memory.md); memory crates only, with its own [tools](#memory-endpoint). |
 
-Both endpoints speak **Streamable HTTP** through the official MCP SDK transport: `POST` for
+All endpoints speak **Streamable HTTP** through the official MCP SDK transport: `POST` for
 messages, `GET` for the server-to-client stream, and `DELETE` to end a session. `initialize` returns
 an `Mcp-Session-Id` which the client must send on every subsequent request. Responses come back as
 `application/json` or `text/event-stream` depending on the exchange, so send
@@ -132,3 +133,20 @@ Choose transport "Streamable HTTP", point it at
 `https://contextcrate.example.com/api/v1/crates/<crateId>/mcp`, and add an
 `Authorization: Bearer cc_…` header. It should connect, list the tools by itself, and run
 `search_crate` from the tool runner.
+
+## Memory endpoint
+
+`/api/v1/crates/{crateId}/memory/mcp` serves [agent memory](../features/agent-memory.md). Connecting needs Viewer
+access; `memory_store` and `memory_forget` need Editor. A crate that is not a memory crate answers every tool call
+with an error. The document endpoints never list these tools.
+
+| Tool | Role | Arguments | Returns |
+| --- | --- | --- | --- |
+| `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp` | `id`, `createdAt`, `indexed` |
+| `memory_recall` | Viewer | `query` (required), `limit` (8, max 25), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers |
+| `memory_get` | Viewer | `id` | The whole entry with its metadata |
+| `memory_list` | Viewer | `limit` (25, max 200), `offset`, `order` (`newest`, `oldest`) | `id`, `createdAt`, first 200 characters, and the true total |
+| `memory_forget` | Editor | `id` | Confirmation |
+
+`idempotencyKey` makes a retried call return the existing entry instead of storing a duplicate. `memory_recall`
+returns at most 40,000 characters and says when it left entries out.
