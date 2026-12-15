@@ -19,7 +19,7 @@ class RunCompletionMonitorTest {
     SourceItemRepository frontier = mock(SourceItemRepository.class);
     PipelineWorkItemRepository work = mock(PipelineWorkItemRepository.class);
     IngestionRun run = run();
-    when(runs.findTop20ByOrderByStartedAtDesc()).thenReturn(List.of(run));
+    when(runs.findByStatus(tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.RUNNING)).thenReturn(List.of(run));
     when(frontier.countByRunId(run.getId())).thenReturn(1L);
     when(work.countByCorrelationIdAndStatusAndStageNotIn(eq(run.getId()), eq(WorkStatus.DEAD_LETTERED), anyCollection())).thenReturn(1L);
 
@@ -36,7 +36,7 @@ class RunCompletionMonitorTest {
     SourceItemRepository frontier = mock(SourceItemRepository.class);
     PipelineWorkItemRepository work = mock(PipelineWorkItemRepository.class);
     IngestionRun run = run();
-    when(runs.findTop20ByOrderByStartedAtDesc()).thenReturn(List.of(run));
+    when(runs.findByStatus(tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.RUNNING)).thenReturn(List.of(run));
     when(frontier.countByRunId(run.getId())).thenReturn(1L);
     when(work.countByCorrelationIdAndStatus(run.getId(), WorkStatus.DEAD_LETTERED)).thenReturn(0L);
     when(work.countByCorrelationIdAndStatusIn(eq(run.getId()), anyList())).thenReturn(0L);
@@ -66,7 +66,7 @@ class RunCompletionMonitorTest {
     SourceItemRepository frontier = mock(SourceItemRepository.class);
     PipelineWorkItemRepository work = mock(PipelineWorkItemRepository.class);
     IngestionRun run = run();
-    when(runs.findTop20ByOrderByStartedAtDesc()).thenReturn(List.of(run));
+    when(runs.findByStatus(tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.RUNNING)).thenReturn(List.of(run));
     when(frontier.countByRunId(run.getId())).thenReturn(2L);
     when(frontier.countByRunIdAndStatus(run.getId(), tech.wenisch.contextcrate.domain.PipelineTypes.FrontierStatus.FETCHED)).thenReturn(fetched);
     when(work.countByCorrelationIdAndStatusAndStageNotIn(eq(run.getId()), eq(WorkStatus.DEAD_LETTERED), anyCollection())).thenReturn(0L);

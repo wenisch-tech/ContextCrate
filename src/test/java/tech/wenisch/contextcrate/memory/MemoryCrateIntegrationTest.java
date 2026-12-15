@@ -24,6 +24,7 @@ import tech.wenisch.contextcrate.service.*;
 /** A memory crate against the real schema: kind, profile, and how it survives duplication and backup. */
 @SpringBootTest(
     properties = {
+      "spring.datasource.url=jdbc:h2:mem:memory-crate-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
       "contextcrate.artifacts.path=target/it-data-memory-crate/artifacts",
       "contextcrate.index.path=target/it-data-memory-crate/index",
       "contextcrate.embeddings.enabled=false"

@@ -60,4 +60,14 @@ public interface NormalizedDocumentRepository extends JpaRepository<NormalizedDo
           + "group by d.sourceId")
   List<SourceContentCount> countCurrentContentBySource(@Param("crateId") UUID crateId,
       @Param("sourceIds") Collection<UUID> sourceIds);
+
+  boolean existsByIdAndIndexedTrue(UUID id);
+
+  /** @return 0 when the document was deleted in the meantime, so that nothing is written back */
+  @org.springframework.data.jpa.repository.Modifying
+  @org.springframework.transaction.annotation.Transactional
+  @org.springframework.data.jpa.repository.Query(
+      "update NormalizedDocument d set d.indexed = true, d.indexedAt = :at, d.indexedAtEstimated = false where d.id = :id")
+  int markIndexed(@org.springframework.data.repository.query.Param("id") UUID id,
+      @org.springframework.data.repository.query.Param("at") java.time.Instant at);
 }

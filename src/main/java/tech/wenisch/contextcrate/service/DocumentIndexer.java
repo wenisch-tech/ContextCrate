@@ -45,7 +45,8 @@ public class DocumentIndexer {
    */
   public void index(PipelinePayload payload) throws Exception {
     long started = System.nanoTime();
-    var document = documents.findById(payload.entityId()).orElseThrow();
+    var document = documents.findById(payload.entityId()).orElse(null);
+    if (document == null) return; // deleted before it was indexed
     try {
       indexDocument(payload, document);
     } finally {
@@ -73,8 +74,10 @@ public class DocumentIndexer {
       cm.count("ingestion.embedding.rechunks", document.getCrateId());
       rechunk(document, Math.max(200, limit.suggestedMaximumCharacters() - retrieval.headerReserve(document.getCrateId())));
     }
-    document.indexed();
-    documents.save(document);
+    if (documents.markIndexed(document.getId(), java.time.Instant.now()) == 0) {
+      index.delete(document.getCrateId(), document.getId()); // deleted while it was being indexed
+      return;
+    }
     cm.count("ingestion.documents.indexed", document.getCrateId());
   }
   private void rechunk(tech.wenisch.contextcrate.domain.NormalizedDocument document,int size) {
