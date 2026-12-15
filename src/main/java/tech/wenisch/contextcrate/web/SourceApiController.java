@@ -13,9 +13,11 @@ public class SourceApiController {
   private final SourceService sources;
   private final SourceConfigurationCodec codec;
   private final CrateAccessService access;
+  private final IngestionDeletionService deletion;
 
   public SourceApiController(SourceService sources, SourceConfigurationCodec codec,
-      CrateAccessService access) {
+      CrateAccessService access, IngestionDeletionService deletion) {
+    this.deletion = deletion;
     this.sources = sources;
     this.codec = codec;
     this.access = access;
@@ -51,6 +53,26 @@ public class SourceApiController {
       throw new IllegalArgumentException("A source connector cannot be changed");
     return response(sources.update(crateId, sourceId, request.name(), request.description(), request.configuration(),
         request.enabled() == null || request.enabled()));
+  }
+
+  @PostMapping("/{sourceId}/pause")
+  public SourceResponse pause(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    return response(sources.setEnabled(crateId, sourceId, false));
+  }
+
+  @PostMapping("/{sourceId}/resume")
+  public SourceResponse resume(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    return response(sources.setEnabled(crateId, sourceId, true));
+  }
+
+  /** Deletes the source, its jobs, runs and everything ingested from it. */
+  @DeleteMapping("/{sourceId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void delete(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    deletion.deleteSource(crateId, sourceId);
   }
 
   private SourceResponse response(Source source) {

@@ -85,6 +85,14 @@ public class IngestionService {
     return jobs.save(job);
   }
 
+  /** Pauses (false) or resumes (true) an ingestion job: a paused job is skipped by the scheduler and cannot be started. */
+  @Transactional
+  public IngestionJob setEnabled(UUID crateId, UUID sourceId, UUID id, boolean enabled) {
+    IngestionJob job = requireJob(crateId, sourceId, id);
+    job.update(job.getName(), job.getConfigurationJson(), enabled);
+    return jobs.save(job);
+  }
+
   @Transactional
   public IngestionRun start(UUID crateId, UUID sourceId, UUID jobId) {
     Source source = requireSource(crateId, sourceId);

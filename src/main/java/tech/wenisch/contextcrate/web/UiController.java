@@ -29,6 +29,8 @@ import tech.wenisch.contextcrate.domain.*;
 @RequestMapping("/crates/{crateId}")
 public class UiController {
   private final SourceService sources;
+  private IngestionDeletionService deletion;
+  @org.springframework.beans.factory.annotation.Autowired public void setDeletion(IngestionDeletionService deletion) { this.deletion = deletion; }
   private final IngestionService ingestion;
   private final SourceConfigurationCodec sourceCodec;
   private final IngestionConfigurationCodec ingestionCodec;
@@ -354,6 +356,48 @@ public class UiController {
             clientId, clientSecret, realm),
         job.isEnabled(), mode, cronExpression);
     return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/ingestion-jobs/{jobId}/pause")
+  String pauseJob(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    ingestion.setEnabled(crateId, sourceId, jobId, false);
+    return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/ingestion-jobs/{jobId}/resume")
+  String resumeJob(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    ingestion.setEnabled(crateId, sourceId, jobId, true);
+    return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/ingestion-jobs/{jobId}/delete")
+  String deleteJob(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    deletion.deleteJob(crateId, sourceId, jobId);
+    return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/pause")
+  String pauseSource(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    sources.setEnabled(crateId, sourceId, false);
+    return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/resume")
+  String resumeSource(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    sources.setEnabled(crateId, sourceId, true);
+    return "redirect:/crates/" + crateId + "/sources/" + sourceId;
+  }
+
+  @PostMapping("/sources/{sourceId}/delete")
+  String deleteSource(@PathVariable UUID crateId, @PathVariable UUID sourceId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    deletion.deleteSource(crateId, sourceId);
+    return "redirect:/crates/" + crateId + "/sources";
   }
 
   @PostMapping("/sources/{sourceId}/ingestion-jobs/{jobId}/start")

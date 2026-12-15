@@ -13,9 +13,11 @@ public class IngestionJobApiController {
   private final IngestionService ingestion;
   private final IngestionConfigurationCodec codec;
   private final CrateAccessService access;
+  private final IngestionDeletionService deletion;
 
   public IngestionJobApiController(IngestionService ingestion, IngestionConfigurationCodec codec,
-      CrateAccessService access) {
+      CrateAccessService access, IngestionDeletionService deletion) {
+    this.deletion = deletion;
     this.ingestion = ingestion;
     this.codec = codec;
     this.access = access;
@@ -59,6 +61,28 @@ public class IngestionJobApiController {
         request.mode() == null ? existing.getMode() : request.mode(),
         request.cronExpression() == null ? existing.getCronExpression() : request.cronExpression()),
         source.getConnectorType());
+  }
+
+  @PostMapping("/{jobId}/pause")
+  public JobResponse pause(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    Source source = ingestion.requireSource(crateId, sourceId);
+    return response(ingestion.setEnabled(crateId, sourceId, jobId, false), source.getConnectorType());
+  }
+
+  @PostMapping("/{jobId}/resume")
+  public JobResponse resume(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    Source source = ingestion.requireSource(crateId, sourceId);
+    return response(ingestion.setEnabled(crateId, sourceId, jobId, true), source.getConnectorType());
+  }
+
+  /** Deletes the job, its runs and everything those runs ingested. */
+  @DeleteMapping("/{jobId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void delete(@PathVariable UUID crateId, @PathVariable UUID sourceId, @PathVariable UUID jobId) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    deletion.deleteJob(crateId, sourceId, jobId);
   }
 
   @PostMapping("/{jobId}/runs")

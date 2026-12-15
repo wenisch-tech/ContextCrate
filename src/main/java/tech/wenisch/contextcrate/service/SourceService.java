@@ -47,6 +47,13 @@ public class SourceService {
     return sources.save(source);
   }
 
+  @Transactional
+  public Source setEnabled(UUID crateId, UUID id, boolean enabled) {
+    Source source = require(crateId, id);
+    source.update(source.getName(), source.getDescription(), source.getConfigurationJson(), enabled);
+    return sources.save(source);
+  }
+
   public List<Source> list(UUID crateId) {
     return sources.findByCrateIdOrderByCreatedAtDesc(crateId).stream().filter(s -> s.getConnectorType() != ConnectorType.FEEDBACK).toList();
   }
