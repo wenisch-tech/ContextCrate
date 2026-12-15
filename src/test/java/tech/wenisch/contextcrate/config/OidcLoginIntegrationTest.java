@@ -268,6 +268,9 @@ class OidcLoginIntegrationTest {
   static class LoginTestConfiguration {
     @Bean AppUserRepository users() { return mock(AppUserRepository.class); }
     @Bean CrateMemberRepository members() { return mock(CrateMemberRepository.class); }
+    @Bean tech.wenisch.contextcrate.repository.CrateRepository crates() {
+      return mock(tech.wenisch.contextcrate.repository.CrateRepository.class);
+    }
     @Bean ContextCrateProperties properties() { return mock(ContextCrateProperties.class); }
     @Bean ApiKeyAuthenticationFilter apiKeys() {
       return new ApiKeyAuthenticationFilter(mock(ApiKeyRepository.class));
