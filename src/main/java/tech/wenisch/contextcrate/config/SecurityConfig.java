@@ -129,7 +129,7 @@ public class SecurityConfig {
 
   @Bean
   CommandLineRunner initializeAdmin(
-      AppUserRepository users, CrateMemberRepository members, PasswordEncoder encoder,
+      AppUserRepository users, CrateMemberRepository members, tech.wenisch.contextcrate.repository.CrateRepository crates, PasswordEncoder encoder,
       ContextCrateProperties properties) {
     return args -> {
       AppUser admin;
@@ -141,7 +141,8 @@ public class SecurityConfig {
                 encoder.encode(properties.security().initialAdminPassword())));
       else admin=users.findByEmailIgnoreCase(properties.security().initialAdminEmail())
           .orElseGet(()->users.findAll().stream().filter(u->"ADMIN".equals(u.getRole())).findFirst().orElseThrow());
-      if (members.findByCrateIdAndUserId(CrateIds.LEGACY,admin.getId()).isEmpty())
+      // The legacy crate may have been deleted; only add the membership while it still exists.
+      if (crates.existsById(CrateIds.LEGACY) && members.findByCrateIdAndUserId(CrateIds.LEGACY,admin.getId()).isEmpty())
         members.save(new CrateMember(CrateIds.LEGACY,admin.getId(),CrateMember.Role.OWNER,admin.getId()));
     };
   }

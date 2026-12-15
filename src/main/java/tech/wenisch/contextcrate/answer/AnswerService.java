@@ -84,6 +84,11 @@ public class AnswerService {
   }
   public boolean available(UUID crateId){try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){return provider.available();}}
   public Prepared prepare(Request request) throws Exception {
+    if(request==null||request.crateId()==null)return prepareInCrate(request);
+    // Retrieval and the model providers read the crate from the thread context; without it they fall back to the legacy crate.
+    try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(request.crateId())){return prepareInCrate(request);}
+  }
+  private Prepared prepareInCrate(Request request) throws Exception {
     long prepareStarted=System.nanoTime();
     if(request.question()==null||request.question().isBlank())throw new IllegalArgumentException("question is required");
     if(request.kind()!=null&&!request.kind().isBlank()&&!"chunk".equalsIgnoreCase(request.kind()))throw new IllegalArgumentException("answers support kind=chunk only");
