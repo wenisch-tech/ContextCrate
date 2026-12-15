@@ -106,7 +106,8 @@ public class SectionSummaryService {
    * Summary records for all sections of the document, and the stored positions brought up to date
    * (sections that no longer exist are removed). Never throws.
    */
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  // Deliberately not one transaction: a model call takes seconds to minutes, and a transaction would hold a database
+  // connection for all of it. Each repository call below commits on its own.
   public List<ChunkRetrievalRecord> summariesFor(NormalizedDocument document, List<DocumentChunk> chunks) {
     UUID crateId = document.getCrateId();
     List<ChunkRetrievalRecord> records = new ArrayList<>();

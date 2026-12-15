@@ -20,7 +20,11 @@ public class PropositionService {
   private final RuntimeProviderSettings providers;
   public PropositionService(AnswerGenerationProvider llm,ObjectMapper mapper,PropositionEvaluationRepository evaluations,ChunkPropositionRepository propositions,RuntimeProviderSettings providers){this.llm=llm;this.mapper=mapper;this.evaluations=evaluations;this.propositions=propositions;this.providers=providers;}
 
-  @Transactional(propagation=Propagation.REQUIRES_NEW)
+  private org.springframework.transaction.support.TransactionTemplate tx;
+  @org.springframework.beans.factory.annotation.Autowired(required=false) public void setTransactionManager(org.springframework.transaction.PlatformTransactionManager manager){this.tx=new org.springframework.transaction.support.TransactionTemplate(manager);}
+  /** Only the final write is transactional: the model calls take long and must not hold a database connection. */
+  private <T> T atomically(java.util.function.Supplier<T> work){return tx==null?work.get():tx.execute(status->work.get());}
+
   public Outcome evaluate(DocumentChunk chunk){
     try(var ignored=CrateContext.use(chunk.getCrateId())){
       var answer=providers.effectiveAnswer();String fingerprint=fingerprint(chunk,answer);
@@ -35,10 +39,10 @@ public class PropositionService {
         if(generated.isEmpty())throw new IllegalStateException("The model returned no propositions");
         List<Rating> ratings=grade(chunk.getContent(),generated);
         validateRatings(generated,ratings);
-        var savedEvaluation=evaluations.save(new PropositionEvaluation(evaluationId,chunk.getCrateId(),chunk.getId(),chunk.getContentHash(),fingerprint,llm.model(),"completed",null));
+        return atomically(()->{var savedEvaluation=evaluations.save(new PropositionEvaluation(evaluationId,chunk.getCrateId(),chunk.getId(),chunk.getContentHash(),fingerprint,llm.model(),"completed",null));
         List<ChunkProposition> saved=new ArrayList<>();
         for(int i=0;i<generated.size();i++){Rating r=ratings.get(i);String text=generated.get(i).trim();saved.add(new ChunkProposition(stable(chunk.getId()+":"+i+":"+text),evaluationId,chunk.getCrateId(),chunk.getId(),i,text,r.fidelity(),r.context(),r.completeness(),r.focus()));}
-        propositions.saveAll(saved);return new Outcome(savedEvaluation,List.copyOf(saved),false);
+        propositions.saveAll(saved);return new Outcome(savedEvaluation,List.copyOf(saved),false);});
       }catch(Exception error){
         String detail=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();
         var failed=evaluations.save(new PropositionEvaluation(evaluationId,chunk.getCrateId(),chunk.getId(),chunk.getContentHash(),fingerprint,answer.model(),"failed",detail));

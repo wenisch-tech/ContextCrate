@@ -1,7 +1,8 @@
 package tech.wenisch.contextcrate.service;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.*;
 import tech.wenisch.contextcrate.domain.DocumentChunk;
 import tech.wenisch.contextcrate.embedding.EmbeddingInputTooLargeException;
@@ -17,24 +18,31 @@ public class DocumentIndexer {
   private final CrateIndexGenerationRepository generations;
   private final ExtractionService extraction;
   private final RetrievalPreparationService retrieval;
+  private final TransactionTemplate transaction;
 
   public DocumentIndexer(
       NormalizedDocumentRepository documents, DocumentChunkRepository chunks, SearchIndex index,
       CrateIndexGenerationRepository generations, ExtractionService extraction,
-      RetrievalPreparationService retrieval) {
+      RetrievalPreparationService retrieval, PlatformTransactionManager transactionManager) {
     this.documents = documents;
     this.chunks = chunks;
     this.index = index;
     this.generations = generations;
     this.extraction = extraction;
     this.retrieval = retrieval;
+    this.transaction = new TransactionTemplate(transactionManager);
   }
 
   private tech.wenisch.contextcrate.metrics.CrateMetrics cm = tech.wenisch.contextcrate.metrics.CrateMetrics.noop();
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setMetrics(tech.wenisch.contextcrate.metrics.CrateMetrics metrics) { this.cm = metrics; }
 
-  @Transactional
+  /**
+   * Deliberately not one transaction: preparing the records calls models (graph extraction, summaries, captions, questions)
+   * and takes minutes per document. A surrounding transaction would hold a database connection for that whole time, and a
+   * few busy workers would starve the pool, including the extraction threads that need a connection to store their results.
+   * Only the chunk rewrite, which must be atomic, runs in a transaction.
+   */
   public void index(PipelinePayload payload) throws Exception {
     long started = System.nanoTime();
     var document = documents.findById(payload.entityId()).orElseThrow();
@@ -85,9 +93,11 @@ public class DocumentIndexer {
         replacement.add(chunk);
       }
     }
-    extraction.rebuildDocument(document.getCrateId(),document.getId());
-    chunks.deleteByDocumentId(document.getId());
-    chunks.saveAll(replacement);
+    transaction.executeWithoutResult(status->{
+      extraction.rebuildDocument(document.getCrateId(),document.getId());
+      chunks.deleteByDocumentId(document.getId());
+      chunks.saveAll(replacement);
+    });
   }
   private static List<String> split(String text,int size){List<String> out=new ArrayList<>();for(int start=0;start<text.length();){int end=Math.min(text.length(),start+size);if(end<text.length()){int boundary=Math.max(text.lastIndexOf(' ',end),text.lastIndexOf('\n',end));if(boundary>start+size/2)end=boundary;}String part=text.substring(start,end).trim();if(!part.isBlank())out.add(part);if(end>=text.length())break;start=Math.max(start+1,end);}return out;}
   private static EmbeddingInputTooLargeException findLimit(Throwable error){for(Throwable value=error;value!=null;value=value.getCause())if(value instanceof EmbeddingInputTooLargeException limit)return limit;return null;}

@@ -77,7 +77,8 @@ public class ContextHeaderService {
    * @return the title (and summary) of the document, or {@code null} when the variant is off or none
    *     could be produced
    */
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  // Deliberately not one transaction: a model call takes seconds to minutes, and a transaction would hold a database
+  // connection for all of it. Each repository call below commits on its own.
   public Context contextFor(NormalizedDocument document, String variant, int words) {
     if (!enabled(variant)) return null;
     long started = System.nanoTime();

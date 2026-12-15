@@ -7,6 +7,10 @@ spring:
     url: jdbc:h2:file:./data/contextcrate;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
     username: sa
     password:
+    hikari:
+      # Workers hold a connection while a model call runs (summaries, headers, propositions), and extraction threads, the
+      # live view and the UI need one as well. The default of 10 starves under a full set of workers.
+      maximum-pool-size: ${CONTEXTCRATE_DB_POOL_SIZE:32}
   jpa:
     hibernate:
       ddl-auto: validate
