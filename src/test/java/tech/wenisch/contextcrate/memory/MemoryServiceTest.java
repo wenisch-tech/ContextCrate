@@ -69,6 +69,7 @@ class MemoryServiceTest {
     assertThat(stored.indexed()).isTrue();
     var entry = memory.get(crateId, stored.id());
     assertThat(entry.content()).isEqualTo(text);
+    assertThat(entry.createdAt()).isEqualTo(stored.createdAt());
     assertThat(entry.sessionId()).isEqualTo("s1");
     assertThat(entry.role()).isEqualTo("user");
     assertThat(entry.tags()).containsExactly("ops");

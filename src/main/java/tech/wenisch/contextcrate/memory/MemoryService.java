@@ -194,6 +194,8 @@ public class MemoryService {
     var document = new NormalizedDocument(id, run.getId(), acquisition.getId(), uri, title, null, null, "Agent memory",
         content, hash, metadata(id, request));
     document.assignCrate(crateId);
+    // The database keeps microseconds; store must report the same time as later reads.
+    document.createdAt(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
     document.version(source.getId(), uri, 1);
     documents.save(document);
     saveChunks(crateId, id, title, content);
