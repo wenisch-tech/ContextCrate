@@ -89,6 +89,11 @@ public class RagSettingsService {
     if(!GRAPH_SEARCH_MODES.contains(normalized))throw new IllegalArgumentException("graph search mode must be local, global or auto");
     value.updateGraphRag(extraction,extraction&&retrieval,normalized);return settings.save(value);
   }
+  public static final int MIN_OUTPUT_TOKENS=256,MAX_OUTPUT_TOKENS=65536;
+  @Transactional public RagSettings updateGraphExtractionMaxTokens(java.util.UUID crateId,int tokens){
+    if(tokens<MIN_OUTPUT_TOKENS||tokens>MAX_OUTPUT_TOKENS)throw new IllegalArgumentException("graph extraction output tokens must be between "+MIN_OUTPUT_TOKENS+" and "+MAX_OUTPUT_TOKENS);
+    var value=current(crateId);value.updateGraphExtractionMaxTokens(tokens);return settings.save(value);
+  }
   @Transactional public RagSettings updateAdaptiveRetrieval(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateAdaptiveRetrieval(enabled);return settings.save(value);}
   @Transactional public RagSettings updateHyde(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateHyde(enabled);return settings.save(value);}
   @Transactional public RagSettings updateImages(java.util.UUID crateId,boolean indexing,boolean description,java.util.UUID visionModelId,int maxPerRun,int maxBytes,int minSize,String skipPatterns){

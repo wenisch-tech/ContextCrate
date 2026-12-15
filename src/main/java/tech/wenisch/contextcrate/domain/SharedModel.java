@@ -24,6 +24,7 @@ public class SharedModel {
   private Integer dimensions;
   @Column(name = "max_input_characters") private Integer maxInputCharacters;
   @Column(name = "timeout_seconds") private Integer timeoutSeconds;
+  @Column(name = "max_output_tokens") private Integer maxOutputTokens;
   @Column(name = "available_to_users", nullable = false) private boolean availableToUsers;
   @Column(name = "default_for_new_crates", nullable = false) private boolean defaultForNewCrates;
   @Column(name = "created_at", nullable = false) private Instant createdAt;
@@ -56,6 +57,9 @@ public class SharedModel {
   public Integer getDimensions() { return dimensions; }
   public Integer getMaxInputCharacters() { return maxInputCharacters; }
   public Integer getTimeoutSeconds() { return timeoutSeconds; }
+  /** Output-token limit for this model; {@code null} uses the application default. */
+  public Integer getMaxOutputTokens() { return maxOutputTokens; }
+  public void setMaxOutputTokens(Integer maxOutputTokens) { this.maxOutputTokens = maxOutputTokens; this.updatedAt = Instant.now(); }
   public boolean isAvailableToUsers() { return availableToUsers; }
   public boolean isDefaultForNewCrates() { return defaultForNewCrates; }
   public void clearDefault() { this.defaultForNewCrates = false; }

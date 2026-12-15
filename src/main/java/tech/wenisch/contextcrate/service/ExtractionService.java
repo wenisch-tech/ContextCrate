@@ -91,7 +91,7 @@ public class ExtractionService {
   public Page<ExtractionResult> search(
       UUID crateId, UUID runId, UUID documentId, UUID chunkId, UUID ruleId,
       String value, Pageable pageable) {
-    return results.search(crateId, runId, documentId, chunkId, ruleId, blankToNull(value), pageable);
+    return results.search(crateId, runId, documentId, chunkId, ruleId, value == null ? "" : value.strip(), pageable);
   }
 
   @Transactional

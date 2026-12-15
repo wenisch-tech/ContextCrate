@@ -15,7 +15,7 @@ public interface ExtractionResultRepository extends JpaRepository<ExtractionResu
         and (:documentId is null or r.documentId = :documentId)
         and (:chunkId is null or r.chunkId = :chunkId)
         and (:ruleId is null or r.ruleId = :ruleId)
-        and (:value is null or lower(r.matchedValue) like lower(concat('%', :value, '%')))
+        and (:value = '' or lower(r.matchedValue) like lower(concat('%', :value, '%')))
       order by r.extractedAt desc
       """)
   Page<ExtractionResult> search(
@@ -30,7 +30,7 @@ public interface ExtractionResultRepository extends JpaRepository<ExtractionResu
   default Page<ExtractionResult> search(
       UUID runId, UUID documentId, UUID chunkId, UUID ruleId, String value, Pageable pageable) {
     return search(tech.wenisch.contextcrate.domain.CrateIds.LEGACY,
-        runId, documentId, chunkId, ruleId, value, pageable);
+        runId, documentId, chunkId, ruleId, value == null ? "" : value, pageable);
   }
 
   long countByRuleId(UUID ruleId);

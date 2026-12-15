@@ -28,7 +28,7 @@ import tech.wenisch.contextcrate.metrics.CrateMetrics;
 public class GraphExtractionService {
   private static final Logger log = LoggerFactory.getLogger(GraphExtractionService.class);
   public static final String PROMPT_VERSION = "graph-extract-v1";
-  static final int PARALLELISM = 4, MIN_CHUNK_CHARACTERS = 40, MAX_ENTITIES = 20, MAX_RELATIONS = 30, MAX_NAME = 120, MAX_TYPE = 40, MAX_DESCRIPTION = 300, MAX_INPUT = 8_000;
+  static final int PARALLELISM = 4, MIN_CHUNK_CHARACTERS = 40, MAX_ENTITIES = 20, MAX_RELATIONS = 30, MAX_NAME = 120, MAX_TYPE = 40, MAX_DESCRIPTION = 300, MAX_INPUT = 8_000, DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 
   private final AnswerGenerationProvider llm;
   private final GraphStore store;
@@ -40,6 +40,11 @@ public class GraphExtractionService {
   public GraphExtractionService(AnswerGenerationProvider llm, GraphStore store, RuntimeProviderSettings providers) {
     this.llm = llm; this.store = store; this.providers = providers;
   }
+
+  private tech.wenisch.contextcrate.answer.RagSettingsService ragSettings;
+
+  @Autowired(required = false)
+  public void setRagSettings(tech.wenisch.contextcrate.answer.RagSettingsService ragSettings) { this.ragSettings = ragSettings; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -79,7 +84,8 @@ public class GraphExtractionService {
       try {
         String text = chunk.getContent().length() > MAX_INPUT ? chunk.getContent().substring(0, MAX_INPUT) : chunk.getContent();
         reply = llm.complete(List.of(new AnswerGenerationProvider.Message("system", PROMPT),
-            new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + text + "\n</passage>")), 0);
+            new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + text + "\n</passage>")), 0,
+            ragSettings == null ? DEFAULT_MAX_OUTPUT_TOKENS : ragSettings.current(crateId).getGraphExtractionMaxTokens());
       } catch (Exception e) { result = "error"; throw e; }
       finally { metrics.count("llm.requests", crateId, "purpose", "graph_extract", "outcome", result); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "graph_extract"); }
       var extraction = parse(reply, chunk.getId(), chunk.getDocumentId());
@@ -99,7 +105,15 @@ public class GraphExtractionService {
     String value = raw == null ? "" : raw.strip();
     int from = value.indexOf('{'), to = value.lastIndexOf('}');
     if (from < 0 || to <= from) throw new IllegalArgumentException("Graph extraction response is not JSON");
-    JsonNode root = mapper.readTree(value.substring(from, to + 1));
+    String json = value.substring(from, to + 1);
+    JsonNode root;
+    try { root = mapper.readTree(json); }
+    catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      // The model ran into its output limit mid-array: keep every complete item and close the structure.
+      String repaired = repairTruncated(value.substring(from));
+      if (repaired == null) throw e;
+      root = mapper.readTree(repaired);
+    }
     Map<String, Mention> entities = new LinkedHashMap<>();
     for (JsonNode item : root.path("entities")) {
       String name = clip(item.path("name").asText(""), MAX_NAME);
@@ -123,6 +137,30 @@ public class GraphExtractionService {
       if (relations.size() == MAX_RELATIONS) break;
     }
     return new Extraction(List.copyOf(entities.values()), relations);
+  }
+
+  /** Cuts a truncated JSON document after its last complete array item and closes the open brackets; null if there is none. */
+  static String repairTruncated(String json) {
+    Deque<Character> stack = new ArrayDeque<>();
+    boolean inString = false, escaped = false;
+    int cut = -1; String closers = null;
+    for (int i = 0; i < json.length(); i++) {
+      char c = json.charAt(i);
+      if (inString) { if (escaped) escaped = false; else if (c == '\\') escaped = true; else if (c == '"') inString = false; continue; }
+      if (c == '"') inString = true;
+      else if (c == '{') stack.push('}');
+      else if (c == '[') stack.push(']');
+      else if (c == '}' || c == ']') {
+        if (stack.isEmpty() || stack.pop() != c) return null;
+        if (!stack.isEmpty() && stack.peek() == ']') {
+          cut = i + 1;
+          StringBuilder sb = new StringBuilder();
+          for (char x : stack) sb.append(x);
+          closers = sb.toString();
+        }
+      }
+    }
+    return cut < 0 ? null : json.substring(0, cut) + closers;
   }
 
   private static String clip(String value, int max) { String v = value.strip(); return v.length() > max ? v.substring(0, max) : v; }

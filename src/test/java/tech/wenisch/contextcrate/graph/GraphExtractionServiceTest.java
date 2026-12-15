@@ -43,6 +43,14 @@ class GraphExtractionServiceTest {
   }
 
   @Test
+  void keepsCompleteItemsOfAReplyCutOffByTheOutputLimit() throws Exception {
+    String cut = "{\"entities\":[{\"name\":\"Alpha\",\"type\":\"PRODUCT\",\"description\":\"d\"},{\"name\":\"Beta\",\"type\":\"PRODUCT\",\"description\":\"d\"}],\"relations\":[{\"source\":\"Alpha\",\"target\":\"Beta\",\"description\":\"x\",\"strength\":3},{\"source\":\"Al";
+    var result = service.parse(cut, UUID.randomUUID(), UUID.randomUUID());
+    assertThat(result.entities()).hasSize(2);
+    assertThat(result.relations()).hasSize(1);
+  }
+
+  @Test
   void rejectsNonJson() {
     assertThatThrownBy(() -> service.parse("no graph here", UUID.randomUUID(), UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
   }
@@ -50,7 +58,7 @@ class GraphExtractionServiceTest {
   @Test
   void storesNewExtractionsAndMarksTheGraphDirty() throws Exception {
     when(store.extractionFingerprint(any())).thenReturn(Optional.empty());
-    when(llm.complete(any(), anyDouble())).thenReturn("{\"entities\":[{\"name\":\"Alpha\",\"type\":\"PRODUCT\",\"description\":\"d\"}],\"relations\":[]}");
+    when(llm.complete(any(), anyDouble(), anyInt())).thenReturn("{\"entities\":[{\"name\":\"Alpha\",\"type\":\"PRODUCT\",\"description\":\"d\"}],\"relations\":[]}");
     var c = chunk("Alpha is a product that is described here in enough words.");
     service.extract(crate, List.of(c));
     verify(store).saveExtraction(eq(crate), eq(c.getId()), eq(c.getDocumentId()), anyString(), eq("m"), argThat(l -> l.size() == 1), eq(List.of()));
@@ -63,16 +71,16 @@ class GraphExtractionServiceTest {
     String fingerprint = GraphExtractionService.fingerprint(c, "http://llm", "m");
     when(store.extractionFingerprint(c.getId())).thenReturn(Optional.of(fingerprint));
     service.extract(crate, List.of(c));
-    verify(llm, never()).complete(any(), anyDouble());
+    verify(llm, never()).complete(any(), anyDouble(), anyInt());
     verify(store, never()).saveExtraction(any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
   void modelFailuresAndShortChunksAreFailOpen() throws Exception {
     when(store.extractionFingerprint(any())).thenReturn(Optional.empty());
-    when(llm.complete(any(), anyDouble())).thenThrow(new RuntimeException("down"));
+    when(llm.complete(any(), anyDouble(), anyInt())).thenThrow(new RuntimeException("down"));
     service.extract(crate, List.of(chunk("Alpha is a product that is described here in enough words."), chunk("short")));
-    verify(llm, times(1)).complete(any(), anyDouble());
+    verify(llm, times(1)).complete(any(), anyDouble(), anyInt());
     verify(store, never()).saveExtraction(any(), any(), any(), any(), any(), any(), any());
     verify(store).markDirty(crate);
   }

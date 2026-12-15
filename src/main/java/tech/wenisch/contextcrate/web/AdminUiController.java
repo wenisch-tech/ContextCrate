@@ -163,8 +163,10 @@ public class AdminUiController {
       @RequestParam(required = false) Integer dimensions, @RequestParam(required = false) Integer maxInputCharacters,
       @RequestParam(required = false) Integer timeoutSeconds,
       @RequestParam(defaultValue = "false") boolean availableToUsers,
+      @RequestParam(required = false) Integer maxOutputTokens,
       @RequestParam(defaultValue = "false") boolean defaultForNewCrates) {
-    sharedModels.create(kind, name, baseUrl, model, apiKey, dimensions, maxInputCharacters, timeoutSeconds, availableToUsers, defaultForNewCrates);
+    var created = sharedModels.create(kind, name, baseUrl, model, apiKey, dimensions, maxInputCharacters, timeoutSeconds, availableToUsers, defaultForNewCrates);
+    if (created != null && maxOutputTokens != null) sharedModels.setMaxOutputTokens(created.getId(), maxOutputTokens);
     return "redirect:/admin?modelSaved#models";
   }
 
@@ -174,10 +176,12 @@ public class AdminUiController {
       @RequestParam(required = false) Integer dimensions, @RequestParam(required = false) Integer maxInputCharacters,
       @RequestParam(required = false) Integer timeoutSeconds,
       @RequestParam(defaultValue = "false") boolean availableToUsers,
+      @RequestParam(required = false) Integer maxOutputTokens,
       @RequestParam(defaultValue = "false") boolean defaultForNewCrates) {
     var kind = sharedModels.all().stream().filter(m -> m.getId().equals(id)).map(SharedModel::getKind).findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Unknown shared model"));
     boolean material = sharedModels.update(id, name, baseUrl, model, apiKey, dimensions, maxInputCharacters, timeoutSeconds, availableToUsers, defaultForNewCrates);
+    sharedModels.setMaxOutputTokens(id, maxOutputTokens);
     if (material) for (UUID crateId : sharedModels.crateIdsUsing(id)) {
       // Changed vectors invalidate the index; a changed answer model invalidates proposition indexes.
       boolean stale = kind == SharedModel.Kind.EMBEDDING

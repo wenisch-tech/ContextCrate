@@ -8,6 +8,8 @@ public interface AnswerGenerationProvider {
   String model();
   String complete(List<Message> messages) throws Exception;
   default String complete(List<Message> messages, double temperature) throws Exception { return complete(messages); }
+  /** Like {@link #complete(List, double)} with an explicit output-token limit; providers that cannot set one ignore it. */
+  default String complete(List<Message> messages, double temperature, int maxOutputTokens) throws Exception { return complete(messages, temperature); }
   void stream(List<Message> messages, Consumer<String> delta) throws Exception;
   /**
    * One chat message. {@code images} are attached to the message as base64 {@code image_url} parts of an OpenAI-compatible

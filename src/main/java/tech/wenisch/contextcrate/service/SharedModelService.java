@@ -67,6 +67,15 @@ public class SharedModelService {
     return saved;
   }
 
+  @Transactional
+  public void setMaxOutputTokens(UUID id, Integer maxOutputTokens) {
+    if (maxOutputTokens != null && (maxOutputTokens < 256 || maxOutputTokens > 65536))
+      throw new IllegalArgumentException("Maximum output tokens must be between 256 and 65536");
+    var entity = models.findById(id).orElseThrow(() -> new IllegalArgumentException("Unknown shared model"));
+    if (entity.getKind() == SharedModel.Kind.EMBEDDING) return;
+    entity.setMaxOutputTokens(maxOutputTokens);
+  }
+
   /** @return {@code true} when the endpoint, model or vector size changed, so dependent crates need re-indexing. */
   @Transactional
   public boolean update(UUID id, String name, String baseUrl, String model, String apiKey,

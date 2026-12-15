@@ -43,6 +43,8 @@ public class RagSettings {
   @Column(name="graph_retrieval_enabled",nullable=false) private boolean graphRetrievalEnabled;
   @Column(name="graph_search_mode",nullable=false,length=10) private String graphSearchMode="auto";
   public boolean isGraphExtractionEnabled(){return graphExtractionEnabled;} public boolean isGraphRetrievalEnabled(){return graphRetrievalEnabled;} public String getGraphSearchMode(){return graphSearchMode;}
+  @Column(name="graph_extraction_max_tokens",nullable=false) private int graphExtractionMaxTokens=4096;
+  public int getGraphExtractionMaxTokens(){return graphExtractionMaxTokens;} public void updateGraphExtractionMaxTokens(int value){this.graphExtractionMaxTokens=value;}
   public void updateGraphRag(boolean extraction,boolean retrieval,String mode){this.graphExtractionEnabled=extraction;this.graphRetrievalEnabled=retrieval;this.graphSearchMode=mode;}
   public boolean isAdaptiveRetrievalEnabled(){return adaptiveRetrievalEnabled;} public void updateAdaptiveRetrieval(boolean enabled){this.adaptiveRetrievalEnabled=enabled;}
   /** LLM based reranking: the answer model rates every retrieved candidate from 1 to 10; the best llmRerankTopN are kept. */
