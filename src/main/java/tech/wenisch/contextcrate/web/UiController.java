@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import tech.wenisch.contextcrate.config.ContextCrateProperties;
 import tech.wenisch.contextcrate.domain.CrawlConfiguration;
@@ -722,15 +723,17 @@ public class UiController {
   }
 
   @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
-  String rejected(HttpServletRequest request, RuntimeException error) {
+  ModelAndView rejected(HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response,
+      RuntimeException error) throws java.io.IOException {
     String message = error.getMessage() == null ? "The change was rejected." : error.getMessage();
     String path = request.getRequestURI();
     if (path.endsWith("/permissions") || path.contains("/permissions/")) {
       String crateId = path.split("/")[2];
-      return "redirect:/crates/" + crateId + "/permissions?error="
-          + URLEncoder.encode(message, StandardCharsets.UTF_8);
+      return new ModelAndView("redirect:/crates/" + crateId + "/permissions?error="
+          + URLEncoder.encode(message, StandardCharsets.UTF_8));
     }
-    throw error;
+    UiExceptionHandler.send(error, org.springframework.http.HttpStatus.BAD_REQUEST, request, response);
+    return null;
   }
 
   @PostMapping("/settings/general")

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Error · ContextCrate</title>
+  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script>
+</head>
+<body>
+<!-- Deliberately without the sidebar: this page must render when nothing else does. -->
+<main class="mx-auto w-full max-w-3xl p-4 sm:p-8">
+  <p class="eyebrow" th:text="${'ERROR ' + status}">ERROR</p>
+  <h1 class="page-title" th:text="${heading}">Something went wrong</h1>
+  <p class="page-copy" role="alert" th:text="${message}"></p>
+  <section class="panel mt-6">
+    <div class="panel-header"><span>Details</span><button type="button" class="btn-secondary" id="copy-error">Copy details</button></div>
+    <div class="panel-body"><pre id="error-details" class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs" tabindex="0" th:text="${details}"></pre></div>
+  </section>
+  <a class="btn-primary mt-6" href="/">Back to main page</a>
+</main>
+<script>
+  document.getElementById('copy-error').addEventListener('click', async event => {
+    const details = document.getElementById('error-details');
+    const selection = window.getSelection();
+    let copied = false;
+    try { await navigator.clipboard.writeText(details.textContent); copied = true; } catch {
+      // No clipboard API over plain http: select the text and use the old command.
+      selection.selectAllChildren(details);
+      copied = document.execCommand('copy');
+    }
+    event.target.textContent = copied ? 'Copied' : 'Press Ctrl+C to copy';
+  });
+</script>
+</body>
+</html>

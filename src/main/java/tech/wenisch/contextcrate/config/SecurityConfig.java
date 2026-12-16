@@ -57,7 +57,8 @@ public class SecurityConfig {
       throws Exception {
     HttpSecurity security = http.authorizeHttpRequests(
             a ->
-                a.requestMatchers("/css/**", "/js/**", "/img/**", "/actuator/health/**", "/feedback/**")
+                a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                    .requestMatchers("/css/**", "/js/**", "/img/**", "/actuator/health/**", "/feedback/**")
                     .permitAll()
                     // Metrics carry crate names, document titles and URIs across all crates.
                     .requestMatchers("/actuator/prometheus", "/actuator/metrics/**")
@@ -82,7 +83,11 @@ public class SecurityConfig {
                         PathPatternRequestMatcher.withDefaults().matcher("/api/v1/**"))
                     .defaultAccessDeniedHandlerFor(
                         apiAccessDeniedHandler(),
-                        PathPatternRequestMatcher.withDefaults().matcher("/api/v1/**")))
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/v1/**"))
+                    // Without a second entry Spring would use the API's JSON answer for the pages too.
+                    .defaultAccessDeniedHandlerFor(
+                        new org.springframework.security.web.access.AccessDeniedHandlerImpl(),
+                        org.springframework.security.web.util.matcher.AnyRequestMatcher.INSTANCE))
         .csrf(c -> c.ignoringRequestMatchers("/api/v1/**"));
     if (oidcEnabled)
       security.oauth2Login(o -> {

@@ -23,6 +23,9 @@ spring:
         acknowledge-mode: manual
   thymeleaf:
     cache: false
+    servlet:
+      # Render a page completely before sending it, so that a failure still reaches the error page.
+      produce-partial-output-while-processing: false
 management:
   health:
     rabbit:
