@@ -36,6 +36,13 @@ public class PipelineCoordinator {
   void setObjectStorage(tech.wenisch.contextcrate.objectstorage.ObjectStorageRetriever retriever) {
     this.objectStorage = retriever;
   }
+
+  private tech.wenisch.contextcrate.nextcloud.NextcloudRetriever nextcloud;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setNextcloud(tech.wenisch.contextcrate.nextcloud.NextcloudRetriever retriever) {
+    this.nextcloud = retriever;
+  }
   private tech.wenisch.contextcrate.evaluation.EvaluationService evaluation;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -170,6 +177,7 @@ public class PipelineCoordinator {
           case WEB_FETCH -> role.equals("source-web") || role.equals("crawler-http");
           case GIT_FETCH -> role.equals("source-git");
           case OBJECT_FETCH -> role.equals("source-s3");
+          case NEXTCLOUD_FETCH -> role.equals("source-nextcloud");
           case BROWSER_FETCH -> role.equals("crawler-browser");
           case PARSE, DISCOVERY -> role.equals("parser");
           case EXTRACT -> role.equals("extractor");
@@ -204,6 +212,10 @@ public class PipelineCoordinator {
           if (objectStorage == null) throw new IllegalStateException("Object storage source worker is unavailable");
           objectStorage.fetch(payload);
         }
+        case NEXTCLOUD_FETCH -> {
+          if (nextcloud == null) throw new IllegalStateException("Nextcloud source worker is unavailable");
+          nextcloud.fetch(payload);
+        }
         case BROWSER_FETCH -> crawler.fetch(payload, true);
         case PARSE -> parser.parse(payload);
         case EXTRACT -> extractor.extract(payload);
@@ -226,7 +238,7 @@ public class PipelineCoordinator {
     } catch (Exception e) {
       String error =
           switch (message.stage()) {
-            case WEB_FETCH, GIT_FETCH, OBJECT_FETCH, BROWSER_FETCH ->
+            case WEB_FETCH, GIT_FETCH, OBJECT_FETCH, NEXTCLOUD_FETCH, BROWSER_FETCH ->
                 tech.wenisch.contextcrate.util.FetchErrors.explain(e);
             default -> safe(e);
           };

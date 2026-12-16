@@ -181,9 +181,11 @@ public class CratePortableService {
         IngestionJob value = new IngestionJob(id, crateId,
             source.getId(), text(node, "name"),
             text(node, "configurationJson"));
-        boolean missingCredential = (source.getConnectorType() == ConnectorType.GIT
-            || source.getConnectorType() == ConnectorType.S3)
-            && node.path("tokenConfigured").asBoolean(false);
+        // The password of a Nextcloud source is never exported, so it has to be entered again.
+        boolean missingCredential = source.getConnectorType() == ConnectorType.NEXTCLOUD
+            || (source.getConnectorType() == ConnectorType.GIT
+                || source.getConnectorType() == ConnectorType.S3)
+                && node.path("tokenConfigured").asBoolean(false);
         value.update(value.getName(), value.getConfigurationJson(),
             node.path("enabled").asBoolean() && source.isEnabled() && !missingCredential);
         IngestionJobMode mode = node.hasNonNull("mode")

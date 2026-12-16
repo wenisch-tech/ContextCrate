@@ -5,7 +5,7 @@ const sidebars = {
     {
       type: 'category', label: 'Architecture', collapsed: true,
       link: { type: 'doc', id: 'architecture' },
-      items: ['crates', 'pipeline', 'features/object-storage', 'search-backends', 'features/crate-backends', 'authorization'],
+      items: ['crates', 'pipeline', 'features/object-storage', 'features/nextcloud', 'search-backends', 'features/crate-backends', 'authorization'],
     },
     {
       type: 'category', label: 'Installation & administration', collapsed: true,

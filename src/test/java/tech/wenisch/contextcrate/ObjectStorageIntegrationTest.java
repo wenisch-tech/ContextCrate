@@ -57,6 +57,8 @@ class ObjectStorageIntegrationTest {
 
   @BeforeAll
   static void start() throws Exception {
+    // The database is new on every run, so the search index on disk has to be too.
+    org.springframework.util.FileSystemUtils.deleteRecursively(java.nio.file.Path.of("target/s3-data"));
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
       String authorization = exchange.getRequestHeaders().getFirst("Authorization");

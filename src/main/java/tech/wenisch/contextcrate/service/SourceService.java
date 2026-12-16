@@ -34,10 +34,12 @@ public class SourceService {
     this.guard = guard;
   }
 
-  /** The server calls the endpoint of a bucket, so private networks are refused unless allowed. */
+  /** The server calls the endpoint of a bucket or Nextcloud, so private networks are refused unless allowed. */
   private void checkEndpoint(SourceConfiguration config) {
-    if (guard != null && config.objectStorage() != null && !config.objectStorage().endpoint().isEmpty())
+    if (guard == null) return;
+    if (config.objectStorage() != null && !config.objectStorage().endpoint().isEmpty())
       guard.check(config.objectStorage().endpoint(), false);
+    if (config.nextcloud() != null) guard.check(config.nextcloud().url(), false);
   }
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -65,10 +67,20 @@ public class SourceService {
       SourceConfiguration submitted,
       boolean enabled) {
     Source source = require(crateId, id);
+    submitted = retainPassword(source, submitted);
     validate(source.getConnectorType(), submitted);
     checkEndpoint(submitted);
     source.update(name, description, codec.write(submitted), enabled);
     return sources.save(source);
+  }
+
+  /** A blank password field keeps the stored one, as long as it still goes to the same server and user. */
+  private SourceConfiguration retainPassword(Source source, SourceConfiguration submitted) {
+    if (source.getConnectorType() != ConnectorType.NEXTCLOUD || submitted == null
+        || submitted.nextcloud() == null || submitted.nextcloud().password() != null) return submitted;
+    var stored = codec.read(source.getConfigurationJson(), source.getConnectorType()).nextcloud();
+    return submitted.nextcloud().sameLogin(stored)
+        ? SourceConfiguration.nextcloud(submitted.nextcloud().withPassword(stored.password())) : submitted;
   }
 
   @Transactional
@@ -125,6 +137,14 @@ public class SourceService {
       String endpoint = config.objectStorage().endpoint();
       if (!endpoint.isEmpty() && !endpoint.matches("(?i)^https?://[^@\\s]+$"))
         throw new IllegalArgumentException("The endpoint has to be an http(s) URL without credentials");
+    } else if (type == ConnectorType.NEXTCLOUD) {
+      var nextcloud = config.nextcloud();
+      if (nextcloud == null || !nextcloud.url().matches("(?i)^https?://[^@\\s]+$"))
+        throw new IllegalArgumentException("Enter the Nextcloud URL, such as https://cloud.example.com");
+      if (nextcloud.username().isEmpty() || nextcloud.password() == null)
+        throw new IllegalArgumentException("Enter the user name and an app password");
+      if (java.util.Arrays.asList(nextcloud.folder().split("/")).contains(".."))
+        throw new IllegalArgumentException("The folder must not contain ..");
     } else {
       if (config.website() == null)
         throw new IllegalArgumentException("HTTPS configuration is required");

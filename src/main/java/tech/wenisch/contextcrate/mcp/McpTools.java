@@ -302,6 +302,7 @@ public class McpTools {
       String endpoint = configuration.git() != null
           ? configuration.git().repositoryUrl()
           : configuration.objectStorage() != null ? configuration.objectStorage().location()
+          : configuration.nextcloud() != null ? configuration.nextcloud().location()
               : configuration.website() != null ? configuration.website().url() : null;
       rendered
           .append("\n- ")

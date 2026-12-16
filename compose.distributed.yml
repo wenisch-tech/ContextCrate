@@ -46,6 +46,9 @@ services:
   source-s3:
     <<: *contextcrate
     environment: { <<: *environment, CONTEXTCRATE_ROLE: source-s3 }
+  source-nextcloud:
+    <<: *contextcrate
+    environment: { <<: *environment, CONTEXTCRATE_ROLE: source-nextcloud }
   crawler-browser:
     <<: *contextcrate
     image: ghcr.io/wenisch-tech/contextcrate-browser:latest

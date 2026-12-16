@@ -25,6 +25,7 @@ public final class PipelineTypes {
     WEB_FETCH,
     GIT_FETCH,
     OBJECT_FETCH,
+    NEXTCLOUD_FETCH,
     BROWSER_FETCH,
     PARSE,
     DISCOVERY,

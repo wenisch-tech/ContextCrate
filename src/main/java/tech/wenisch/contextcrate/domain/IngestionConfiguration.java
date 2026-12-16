@@ -8,26 +8,32 @@ import java.util.List;
 public record IngestionConfiguration(
     @Valid CrawlConfiguration webCrawler,
     @Valid Git git,
-    @Valid ObjectStorage objectStorage) {
+    @Valid ObjectStorage objectStorage,
+    @Valid Nextcloud nextcloud) {
 
   public static IngestionConfiguration web(CrawlConfiguration configuration) {
-    return new IngestionConfiguration(configuration, null, null);
+    return new IngestionConfiguration(configuration, null, null, null);
   }
 
   public static IngestionConfiguration git(Git configuration) {
-    return new IngestionConfiguration(null, configuration, null);
+    return new IngestionConfiguration(null, configuration, null, null);
   }
 
   public static IngestionConfiguration s3(ObjectStorage configuration) {
-    return new IngestionConfiguration(null, null, configuration);
+    return new IngestionConfiguration(null, null, configuration, null);
+  }
+
+  public static IngestionConfiguration nextcloud(Nextcloud configuration) {
+    return new IngestionConfiguration(null, null, null, configuration);
   }
 
   public IngestionConfiguration withoutSecrets() {
+    if (nextcloud != null) return this; // its login belongs to the source
     if (webCrawler != null) return IngestionConfiguration.web(webCrawler.withoutSecrets());
     if (objectStorage != null) return IngestionConfiguration.s3(objectStorage.withKeys(null, null));
     return new IngestionConfiguration(null, git == null ? null : new Git(git.ref(), git.username(),
         null, git.includePatterns(), git.excludePatterns(), git.maxFiles(), git.maxFileBytes(),
-        git.output(), git.trustAllCertificates()), null);
+        git.output(), git.trustAllCertificates()), null, null);
   }
 
   public record Git(
@@ -80,6 +86,22 @@ public record IngestionConfiguration(
     public ObjectStorage withKeys(String access, String secret) {
       return new ObjectStorage(access, secret, includePatterns, excludePatterns, maxFiles,
           maxFileBytes, output, trustAllCertificates);
+    }
+  }
+
+  public record Nextcloud(
+      List<String> includePatterns,
+      List<String> excludePatterns,
+      @Min(1) @Max(100_000) int maxFiles,
+      @Min(1) long maxFileBytes,
+      @Valid CrawlConfiguration.Output output) {
+    public Nextcloud {
+      includePatterns = includePatterns == null || includePatterns.isEmpty()
+          ? List.of("**") : List.copyOf(includePatterns);
+      excludePatterns = excludePatterns == null ? List.of() : List.copyOf(excludePatterns);
+      maxFiles = maxFiles < 1 ? 10_000 : maxFiles;
+      maxFileBytes = maxFileBytes < 1 ? 20_971_520 : maxFileBytes;
+      output = output == null ? CrawlConfiguration.Output.defaults() : output;
     }
   }
 }

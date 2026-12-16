@@ -84,6 +84,52 @@ Alpine.data('wizard', (steps = 5, initial = 1) => ({
   }
 }));
 
+// Folder browser of a Nextcloud source. The chosen path goes into a plain text field, so it can be typed too.
+Alpine.data('nextcloudFolders', () => ({
+  open: false,
+  current: '',
+  folders: [],
+  message: '',
+  request: 0,
+  get crumbs() {
+    const parts = this.current ? this.current.split('/') : [];
+    return parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join('/') }));
+  },
+  field(name) { return this.$root.querySelector(`[name="${name}"]`); },
+  reset() { this.request++; this.open = false; this.message = ''; },
+  browse() { this.show(this.field('ncFolder').value.trim()); },
+  choose() { this.field('ncFolder').value = this.current; this.open = false; },
+  async show(folder) {
+    const { endpoint, sourceId } = this.$root.dataset;
+    const body = new URLSearchParams({
+      _csrf: this.$root.closest('form').querySelector('input[name="_csrf"]').value,
+      url: this.field('ncUrl').value,
+      username: this.field('ncUsername').value,
+      password: this.field('ncPassword').value,
+      trustAllCertificates: this.field('ncTrustAll').checked,
+      folder
+    });
+    if (sourceId) body.set('sourceId', sourceId);
+    const request = ++this.request;
+    this.message = 'Loading folders…';
+    try {
+      const response = await fetch(endpoint, { method: 'POST', body, headers: { Accept: 'application/json' } });
+      const result = await response.json();
+      if (request !== this.request) return;
+      if (!response.ok) throw new Error(result.error || 'Folders could not be loaded');
+      this.current = result.folder;
+      this.folders = result.folders;
+      this.open = true;
+      this.message = '';
+    } catch (error) {
+      if (request !== this.request) return;
+      this.open = false;
+      // A response that is not JSON is a sign-in page or a refusal; its parse error helps nobody.
+      this.message = error instanceof SyntaxError ? 'Folders could not be loaded' : error.message;
+    }
+  }
+}));
+
 Alpine.data('liveView', (crateId, runId = '') => ({
   state: null,
   connection: 'connecting',

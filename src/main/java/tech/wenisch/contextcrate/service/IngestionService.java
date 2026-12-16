@@ -103,7 +103,7 @@ public class IngestionService {
     IngestionConfiguration config = jobCodec.read(job.getConfigurationJson(), type);
     validate(source, config);
     IngestionRun run = runs.save(new IngestionRun(UUID.randomUUID(), crateId, sourceId, jobId,
-        source.getConfigurationJson(), job.getConfigurationJson()));
+        snapshot(source), job.getConfigurationJson()));
     String locator;
     String sourceUri;
     WorkStage stage;
@@ -116,6 +116,10 @@ public class IngestionService {
       locator = sourceCodec.read(source.getConfigurationJson(), type).objectStorage().location();
       sourceUri = locator;
       stage = WorkStage.OBJECT_FETCH;
+    } else if (type == ConnectorType.NEXTCLOUD) {
+      locator = sourceCodec.read(source.getConfigurationJson(), type).nextcloud().location();
+      sourceUri = "nextcloud:" + locator;
+      stage = WorkStage.NEXTCLOUD_FETCH;
     } else {
       SourceConfiguration sourceConfig = sourceCodec.read(source.getConfigurationJson(), type);
       locator = sourceConfig.git().repositoryUrl();
@@ -131,6 +135,13 @@ public class IngestionService {
         crateId + ":" + stage.name().toLowerCase(Locale.ROOT) + ":" + item.getId(), 100));
     cm.count("ingestion.runs.started", crateId, "connector", type.name());
     return run;
+  }
+
+  /** The configuration a run keeps. A password stored with the source stays there. */
+  private String snapshot(Source source) {
+    if (source.getConnectorType() != ConnectorType.NEXTCLOUD) return source.getConfigurationJson();
+    return sourceCodec.write(sourceCodec
+        .read(source.getConfigurationJson(), source.getConnectorType()).withoutSecrets());
   }
 
   public CrawlConfiguration effectiveWeb(IngestionRun run) {
@@ -221,6 +232,9 @@ public class IngestionService {
         throw new IllegalArgumentException("Object storage ingestion configuration is required");
       if ((config.objectStorage().accessKey() == null) != (config.objectStorage().secretKey() == null))
         throw new IllegalArgumentException("Enter both the access key and the secret key, or neither for a public bucket");
+    } else if (source.getConnectorType() == ConnectorType.NEXTCLOUD) {
+      if (config.nextcloud() == null)
+        throw new IllegalArgumentException("Nextcloud ingestion configuration is required");
     } else if (config.git() == null) {
       throw new IllegalArgumentException("git configuration is required");
     }

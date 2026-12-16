@@ -8,7 +8,7 @@
 
 </div>
 
-ContextCrate is an open-source, self-hosted retrieval-augmented generation platform. It ingests websites, Git repositories and S3 buckets, builds searchable context, and delivers grounded answers with citations you can inspect. Its top-level entity is a **crate**: an independently configured and authorized context workspace containing sources, ingestion jobs, documents, extraction rules, provider settings, artifacts, and its own vector-index namespace.
+ContextCrate is an open-source, self-hosted retrieval-augmented generation platform. It ingests websites, Git repositories, S3 buckets and Nextcloud folders, builds searchable context, and delivers grounded answers with citations you can inspect. Its top-level entity is a **crate**: an independently configured and authorized context workspace containing sources, ingestion jobs, documents, extraction rules, provider settings, artifacts, and its own vector-index namespace.
 
 ContextCrate keeps that context on infrastructure you control, combines lexical and semantic retrieval, and makes answer evidence traceable back to the original source. 
 
@@ -21,6 +21,7 @@ ContextCrate keeps that context on infrastructure you control, combines lexical 
 - **Crawl websites reliably** with HTTP or Playwright rendering, robots-policy enforcement, login support, retries, and crawler safety controls.
 - **Ingest Git repositories** over public or token-authenticated HTTPS, selecting branches, tags, paths, and Markdown or text content.
 - **Ingest S3 buckets** and compatible object storage recursively, including PDF and Office files; objects that are deleted leave the index.
+- **Ingest Nextcloud folders** chosen in a folder browser, read recursively like a bucket and signed in with an app password.
 - **Organize knowledge into crates** with isolated sources, indexes, settings, members, and service keys for each team or use case.
 - **Search with hybrid retrieval** by combining BM25 keyword search and semantic vectors with reciprocal-rank fusion, filters, and optional cross-encoder reranking.
 - **Generate grounded answers** through OpenAI-compatible models, with streaming responses, stable source lists, and inline citations that lead back to the indexed evidence.

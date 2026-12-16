@@ -89,7 +89,9 @@ public class DocumentParser {
       origin.put("resolvedRevision", Objects.toString(run.getResolvedRevision(), ""));
       parseText(run, acquisition, raw, new Files(origin, config.output()));
     } else if (connector == ConnectorType.S3) {
-      parseObject(run, acquisition, raw);
+      parseFile(run, acquisition, raw, connector, ingestion.jobConfiguration(run).objectStorage().output());
+    } else if (connector == ConnectorType.NEXTCLOUD) {
+      parseFile(run, acquisition, raw, connector, ingestion.jobConfiguration(run).nextcloud().output());
     } else {
       parseHtml(run, acquisition, raw);
     }
@@ -98,11 +100,12 @@ public class DocumentParser {
   /** What differs between the connectors that deliver files: what they record about them, and how to chunk. */
   private record Files(Map<String, Object> origin, CrawlConfiguration.Output output) {}
 
-  /** A file of a bucket: web pages, PDF and Office files are read as markup, the rest like repository files. */
-  private void parseObject(IngestionRun run, AcquisitionRecord acquisition, byte[] raw) throws Exception {
+  /** A file of a bucket or a Nextcloud: web pages, PDF and Office files are read as markup, the rest like repository files. */
+  private void parseFile(IngestionRun run, AcquisitionRecord acquisition, byte[] raw, ConnectorType connector,
+      CrawlConfiguration.Output output) throws Exception {
     Map<String, Object> origin = new LinkedHashMap<>();
-    origin.put("connector", "S3");
-    var files = new Files(origin, ingestion.jobConfiguration(run).objectStorage().output());
+    origin.put("connector", connector.name());
+    var files = new Files(origin, output);
     String type = acquisition.getContentType();
     String path = acquisition.getRequestedLocator();
     if (type.startsWith("text/html")) {

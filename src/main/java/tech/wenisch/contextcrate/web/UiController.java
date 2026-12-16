@@ -148,19 +148,24 @@ public class UiController {
       @RequestParam ConnectorType connectorType, @RequestParam(defaultValue = "") String endpoint,
       @RequestParam(defaultValue = "") String s3Endpoint, @RequestParam(defaultValue = "") String s3Region,
       @RequestParam(defaultValue = "") String s3Bucket, @RequestParam(defaultValue = "") String s3Prefix,
-      @RequestParam(defaultValue = "false") boolean s3PathStyle) {
+      @RequestParam(defaultValue = "false") boolean s3PathStyle,
+      @RequestParam(defaultValue = "") String ncUrl, @RequestParam(defaultValue = "") String ncUsername,
+      @RequestParam(defaultValue = "") String ncPassword, @RequestParam(defaultValue = "") String ncFolder,
+      @RequestParam(defaultValue = "false") boolean ncTrustAll) {
     access.requireMutable(crateId,CrateMember.Role.EDITOR);
     SourceConfiguration config = sourceConfiguration(connectorType, endpoint,
-        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle));
+        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle),
+        new SourceConfiguration.Nextcloud(ncUrl, ncUsername, ncPassword, ncFolder, ncTrustAll));
     Source source = sources.create(crateId, name, description, connectorType, config);
     return "redirect:/crates/" + crateId + "/sources/" + source.getId();
   }
 
   private static SourceConfiguration sourceConfiguration(ConnectorType type, String url,
-      SourceConfiguration.ObjectStorage bucket) {
+      SourceConfiguration.ObjectStorage bucket, SourceConfiguration.Nextcloud nextcloud) {
     return switch (type) {
       case GIT -> SourceConfiguration.git(url);
       case S3 -> SourceConfiguration.s3(bucket);
+      case NEXTCLOUD -> SourceConfiguration.nextcloud(nextcloud);
       default -> SourceConfiguration.https(url);
     };
   }
@@ -194,11 +199,15 @@ public class UiController {
       @RequestParam(defaultValue = "") String endpoint,
       @RequestParam(defaultValue = "") String s3Endpoint, @RequestParam(defaultValue = "") String s3Region,
       @RequestParam(defaultValue = "") String s3Bucket, @RequestParam(defaultValue = "") String s3Prefix,
-      @RequestParam(defaultValue = "false") boolean s3PathStyle) {
+      @RequestParam(defaultValue = "false") boolean s3PathStyle,
+      @RequestParam(defaultValue = "") String ncUrl, @RequestParam(defaultValue = "") String ncUsername,
+      @RequestParam(defaultValue = "") String ncPassword, @RequestParam(defaultValue = "") String ncFolder,
+      @RequestParam(defaultValue = "false") boolean ncTrustAll) {
     access.requireMutable(crateId, CrateMember.Role.EDITOR);
     Source source = sources.require(crateId, sourceId);
     SourceConfiguration config = sourceConfiguration(source.getConnectorType(), endpoint,
-        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle));
+        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle),
+        new SourceConfiguration.Nextcloud(ncUrl, ncUsername, ncPassword, ncFolder, ncTrustAll));
     sources.update(crateId, sourceId, name, description, config, source.isEnabled());
     return "redirect:/crates/" + crateId + "/sources/" + sourceId;
   }
@@ -480,6 +489,9 @@ public class UiController {
     if (source.getConnectorType() == ConnectorType.S3)
       return IngestionConfiguration.s3(new IngestionConfiguration.ObjectStorage(s3AccessKey, s3SecretKey,
           csv(includePatterns), csv(excludePatterns), maxFiles, maxFileBytes, output, trustAllCertificates));
+    if (source.getConnectorType() == ConnectorType.NEXTCLOUD)
+      return IngestionConfiguration.nextcloud(new IngestionConfiguration.Nextcloud(
+          csv(includePatterns), csv(excludePatterns), maxFiles, maxFileBytes, output));
     CrawlConfiguration.Politeness politeness = new CrawlConfiguration.Politeness(userAgent,
         contact, honorRobots, perHostConcurrency, minimumDelayMillis, timeoutMillis);
     CrawlConfiguration.Reliability reliability = new CrawlConfiguration.Reliability(maxAttempts,

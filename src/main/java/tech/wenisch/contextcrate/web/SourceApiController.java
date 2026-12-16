@@ -79,7 +79,8 @@ public class SourceApiController {
     SourceConfiguration stored = codec.read(source.getConfigurationJson(), source.getConnectorType());
     return new SourceResponse(source.getId(), source.getName(), source.getConnectorType(),
         source.getDescription(), source.isEnabled(), codec.read(codec.write(stored.withoutSecrets()),
-            source.getConnectorType()), false,
+            source.getConnectorType()),
+        stored.nextcloud() != null && stored.nextcloud().password() != null,
         sources.jobCount(source.getId()));
   }
 

@@ -11,6 +11,7 @@ import tech.wenisch.contextcrate.repository.*;
 public class RunCompletionMonitor {
   private static final List<WorkStage> FETCH_STAGES =
       List.of(WorkStage.WEB_FETCH, WorkStage.GIT_FETCH, WorkStage.OBJECT_FETCH,
+          WorkStage.NEXTCLOUD_FETCH,
           WorkStage.BROWSER_FETCH,
           WorkStage.IMAGE_DESCRIBE);
 

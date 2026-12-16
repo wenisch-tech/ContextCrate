@@ -5,6 +5,8 @@ public enum ConnectorType {
   GIT,
   /** The objects of an S3-compatible bucket. */
   S3,
+  /** A folder of a Nextcloud, read over WebDAV. */
+  NEXTCLOUD,
   /** Internal: synthetic documents made from rated answers; never created or shown by users. */
   FEEDBACK,
   /** Internal: provenance of the entries of a memory crate. */
