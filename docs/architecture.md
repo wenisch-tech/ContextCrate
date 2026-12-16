@@ -25,7 +25,7 @@ For installing it see [Installation](installation/README.md); for working with i
 | Component | Responsibility | Standalone | Distributed |
 |---|---|---|---|
 | **Control plane** | UI, REST API, MCP and OpenAI endpoints, authorization, configuration | in the single process | `control-plane` role |
-| **Source workers** | Fetch websites and Git repositories | in the single process | `source-web`, `source-git` roles |
+| **Source workers** | Fetch websites, Git repositories and S3 buckets | in the single process | `source-web`, `source-git`, `source-s3` roles |
 | **Browser crawler** | Renders JavaScript-heavy pages | in the single process | `crawler-browser` role |
 | **Parser and extractor** | Parse, chunk, extract metadata and rules | in the single process | `parser`, `extractor` roles |
 | **Indexer** | Embeds chunks and writes the search index | in the single process | `indexer` role |

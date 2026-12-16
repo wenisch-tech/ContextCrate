@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 class GitGlobTest {
   private static boolean m(String glob, String path) {
-    return GitSourceRetriever.glob(glob).matcher(path).matches();
+    return tech.wenisch.contextcrate.util.PathGlobs.glob(glob).matcher(path).matches();
   }
 
   @Test

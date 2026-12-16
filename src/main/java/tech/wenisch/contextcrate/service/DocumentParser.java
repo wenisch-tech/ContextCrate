@@ -82,10 +82,67 @@ public class DocumentParser {
     }
     ConnectorType connector = ingestion.connector(run);
     if (connector == ConnectorType.GIT) {
-      parseText(run, acquisition, raw);
+      var config = ingestion.jobConfiguration(run).git();
+      Map<String, Object> origin = new LinkedHashMap<>();
+      origin.put("connector", "GIT");
+      origin.put("requestedRef", config.ref());
+      origin.put("resolvedRevision", Objects.toString(run.getResolvedRevision(), ""));
+      parseText(run, acquisition, raw, new Files(origin, config.output()));
+    } else if (connector == ConnectorType.S3) {
+      parseObject(run, acquisition, raw);
     } else {
       parseHtml(run, acquisition, raw);
     }
+  }
+
+  /** What differs between the connectors that deliver files: what they record about them, and how to chunk. */
+  private record Files(Map<String, Object> origin, CrawlConfiguration.Output output) {}
+
+  /** A file of a bucket: web pages, PDF and Office files are read as markup, the rest like repository files. */
+  private void parseObject(IngestionRun run, AcquisitionRecord acquisition, byte[] raw) throws Exception {
+    Map<String, Object> origin = new LinkedHashMap<>();
+    origin.put("connector", "S3");
+    var files = new Files(origin, ingestion.jobConfiguration(run).objectStorage().output());
+    String type = acquisition.getContentType();
+    String path = acquisition.getRequestedLocator();
+    if (type.startsWith("text/html")) {
+      var page = Jsoup.parse(new String(raw, StandardCharsets.UTF_8), "");
+      page.select("script,style,nav,footer,aside").remove();
+      parseMarkup(run, acquisition, preferredRoot(page), blankToNull(page.title()), "html",
+          imageOptions(run), files);
+    } else if (type.startsWith("application/")) {
+      OfficeTextExtractor.Extracted extracted;
+      try {
+        extracted = OfficeTextExtractor.extract(raw, filename(path));
+      } catch (OfficeTextExtractor.UnreadableFileException e) {
+        // Damaged or password protected: trying again cannot help, so the run page says why.
+        acquisition.failure(FetchOutcome.FAILED, e.getMessage());
+        acquisitions.save(acquisition);
+        return;
+      }
+      parseMarkup(run, acquisition, Jsoup.parse(extracted.xhtml()).body(), extracted.title(), "document",
+          ImageFilter.Options.disabled(), files);
+    } else {
+      parseText(run, acquisition, raw, files);
+    }
+  }
+
+  private void parseMarkup(IngestionRun run, AcquisitionRecord acquisition, Element root, String title,
+      String format, ImageFilter.Options imageOptions, Files files) throws Exception {
+    HtmlBlocks.Result structure = HtmlBlocks.parse(root);
+    ImageFilter.Outcome images = ImageFilter.apply(structure.blocks(), imageOptions,
+        url -> url != null && url.matches("(?i)^https?://.+") ? url : null);
+    String body = BlockPacker.body(images.blocks());
+    if (body.isBlank()) return;
+    Packed packed = pack(run, images.blocks(), files.output());
+    Map<String, Object> meta = new LinkedHashMap<>(files.origin());
+    meta.put("path", acquisition.getRequestedLocator());
+    meta.put("format", format);
+    meta.put("headings", structure.headings());
+    packed.describe(meta);
+    persist(run, acquisition, acquisition.getFinalLocator(),
+        title == null ? filename(acquisition.getRequestedLocator()) : title, null, null, null, body,
+        mapper.writeValueAsString(meta), packed.drafts(), files.output(), images, false, packed.fingerprint());
   }
 
   private void parseHtml(IngestionRun run, AcquisitionRecord acquisition, byte[] raw)
@@ -126,9 +183,8 @@ public class DocumentParser {
     discover(run, acquisition, page, config);
   }
 
-  private void parseText(IngestionRun run, AcquisitionRecord acquisition, byte[] raw)
+  private void parseText(IngestionRun run, AcquisitionRecord acquisition, byte[] raw, Files files)
       throws Exception {
-    IngestionConfiguration.Git config = ingestion.jobConfiguration(run).git();
     String path = acquisition.getRequestedLocator();
     String value = new String(raw, StandardCharsets.UTF_8);
     value = java.text.Normalizer.normalize(value.replace("\r\n", "\n").replace('\r', '\n'),
@@ -139,7 +195,7 @@ public class DocumentParser {
     boolean markdown = lowerType.contains("markdown") || lowerPath.endsWith(".md")
         || lowerPath.endsWith(".markdown");
     String codeLanguage = markdown ? null : LanguageRegistry.languageOf(path);
-    ChunkOptions options = options(run, config.output());
+    ChunkOptions options = options(run, files.output());
 
     String format;
     String body;
@@ -149,7 +205,7 @@ public class DocumentParser {
     Packed packed = null;
     ImageFilter.Outcome imageOutcome = null;
     if (lowerType.startsWith("image/")) {
-      parseImageFile(run, acquisition, path, config);
+      parseImageFile(run, acquisition, path, files);
       return;
     }
     if (markdown) {
@@ -160,7 +216,7 @@ public class DocumentParser {
           url -> repoImageUrl(acquisition.getFinalLocator(), path, url));
       body = BlockPacker.body(imageOutcome.blocks());
       title = headings.isEmpty() ? null : headings.get(0);
-      packed = pack(run, imageOutcome.blocks(), config.output());
+      packed = pack(run, imageOutcome.blocks(), files.output());
       drafts = packed.drafts();
     } else if (codeLanguage != null) {
       format = "code";
@@ -172,22 +228,19 @@ public class DocumentParser {
       for (String paragraph : normalizeBlock(value).split("\n{2,}"))
         if (!paragraph.isBlank()) blocks.add(Block.prose(List.of(), paragraph.strip()));
       body = BlockPacker.body(blocks);
-      packed = pack(run, blocks, config.output());
+      packed = pack(run, blocks, files.output());
       drafts = packed.drafts();
     }
     if (body.isBlank()) return;
     if (title == null) title = filename(path);
-    Map<String, Object> meta = new LinkedHashMap<>();
-    meta.put("connector", "GIT");
-    meta.put("requestedRef", config.ref());
-    meta.put("resolvedRevision", Objects.toString(run.getResolvedRevision(), ""));
+    Map<String, Object> meta = new LinkedHashMap<>(files.origin());
     meta.put("path", path);
     meta.put("format", format);
     if (codeLanguage != null) meta.put("language", codeLanguage);
     meta.put("headings", headings);
     if (packed != null) packed.describe(meta);
     persist(run, acquisition, acquisition.getFinalLocator(), title, null, null, null, body,
-        mapper.writeValueAsString(meta), drafts, config.output(), imageOutcome, false,
+        mapper.writeValueAsString(meta), drafts, files.output(), imageOutcome, false,
         packed == null ? "" : packed.fingerprint());
   }
 
@@ -221,7 +274,7 @@ public class DocumentParser {
 
   /** A standalone image file in a repository: findable by name and, optionally, by description. */
   private void parseImageFile(IngestionRun run, AcquisitionRecord acquisition, String path,
-      IngestionConfiguration.Git config) throws Exception {
+      Files files) throws Exception {
     ImageFilter.Options options = imageOptions(run);
     if (!options.enabled()) return;
     String name = filename(path);
@@ -230,7 +283,7 @@ public class DocumentParser {
     String body = "Image file " + name + "\nPath: " + path + "\nImage: " + ref.label();
     String reason = ImageFilter.reject(ref, options);
     Map<String, Object> meta = new LinkedHashMap<>();
-    meta.put("connector", "GIT");
+    meta.put("connector", files.origin().get("connector"));
     meta.put("path", path);
     meta.put("format", "image");
     List<ChunkDraft> drafts = reason != null ? List.of()
@@ -239,7 +292,7 @@ public class DocumentParser {
         reason == null ? List.of(ref) : List.of(),
         reason == null ? List.of() : List.of(new ImageFilter.Skipped(ref, reason)));
     persist(run, acquisition, acquisition.getFinalLocator(), name, null, null, null, body,
-        mapper.writeValueAsString(meta), drafts, config.output(), outcome, false, "");
+        mapper.writeValueAsString(meta), drafts, files.output(), outcome, false, "");
   }
 
   /** Chunks of a document plus how they were made (empty fingerprint = standard chunking). */
@@ -319,7 +372,8 @@ public class DocumentParser {
         ? acquisition.getRequestedLocator() : sourceUri;
     var current = documents.findTopByCrateIdAndSourceIdAndIdentityUriOrderByVersionNumberDesc(
         run.getCrateId(), run.getSourceId(), identityUri);
-    if (current.filter(document -> document.getContentHash().equals(hash)
+    // A removed object that returns is new again, even with the same content.
+    if (current.filter(document -> document.isCurrentVersion() && document.getContentHash().equals(hash)
         && chunking.equals(storedChunking(document))).isPresent()) {
       cm.count("ingestion.documents", run.getCrateId(), "result", "unchanged");
       return;

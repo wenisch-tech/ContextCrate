@@ -137,7 +137,8 @@ public class CratePortableService {
     IngestionConfiguration configuration = jobCodec.read(job.getConfigurationJson(),
         source.getConnectorType());
     boolean tokenConfigured = configuration.git() != null && configuration.git().token() != null
-        && !configuration.git().token().isBlank();
+        && !configuration.git().token().isBlank()
+        || configuration.objectStorage() != null && configuration.objectStorage().secretKey() != null;
     Map<String, Object> value = new LinkedHashMap<>();
     value.put("id", job.getId()); value.put("sourceId", job.getSourceId()); value.put("name", job.getName());
     value.put("enabled", job.isEnabled()); value.put("mode", job.getMode());
@@ -180,7 +181,8 @@ public class CratePortableService {
         IngestionJob value = new IngestionJob(id, crateId,
             source.getId(), text(node, "name"),
             text(node, "configurationJson"));
-        boolean missingCredential = source.getConnectorType() == ConnectorType.GIT
+        boolean missingCredential = (source.getConnectorType() == ConnectorType.GIT
+            || source.getConnectorType() == ConnectorType.S3)
             && node.path("tokenConfigured").asBoolean(false);
         value.update(value.getName(), value.getConfigurationJson(),
             node.path("enabled").asBoolean() && source.isEnabled() && !missingCredential);

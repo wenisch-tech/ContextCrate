@@ -30,6 +30,12 @@ public class PipelineCoordinator {
   private final MeterRegistry metrics;
   private final IngestionRunRepository runs;
   private ImageDescriptionWorker imageWorker;
+  private tech.wenisch.contextcrate.objectstorage.ObjectStorageRetriever objectStorage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setObjectStorage(tech.wenisch.contextcrate.objectstorage.ObjectStorageRetriever retriever) {
+    this.objectStorage = retriever;
+  }
   private tech.wenisch.contextcrate.evaluation.EvaluationService evaluation;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -163,6 +169,7 @@ public class PipelineCoordinator {
         || switch (stage) {
           case WEB_FETCH -> role.equals("source-web") || role.equals("crawler-http");
           case GIT_FETCH -> role.equals("source-git");
+          case OBJECT_FETCH -> role.equals("source-s3");
           case BROWSER_FETCH -> role.equals("crawler-browser");
           case PARSE, DISCOVERY -> role.equals("parser");
           case EXTRACT -> role.equals("extractor");
@@ -193,6 +200,10 @@ public class PipelineCoordinator {
           if (git == null) throw new IllegalStateException("Git source worker is unavailable");
           git.fetch(payload);
         }
+        case OBJECT_FETCH -> {
+          if (objectStorage == null) throw new IllegalStateException("Object storage source worker is unavailable");
+          objectStorage.fetch(payload);
+        }
         case BROWSER_FETCH -> crawler.fetch(payload, true);
         case PARSE -> parser.parse(payload);
         case EXTRACT -> extractor.extract(payload);
@@ -215,7 +226,7 @@ public class PipelineCoordinator {
     } catch (Exception e) {
       String error =
           switch (message.stage()) {
-            case WEB_FETCH, GIT_FETCH, BROWSER_FETCH ->
+            case WEB_FETCH, GIT_FETCH, OBJECT_FETCH, BROWSER_FETCH ->
                 tech.wenisch.contextcrate.util.FetchErrors.explain(e);
             default -> safe(e);
           };

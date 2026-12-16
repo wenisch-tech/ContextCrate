@@ -23,6 +23,7 @@
         <lucene.version>10.6.1</lucene.version>
         <playwright.version>1.65.2</playwright.version>
         <aws.version>2.60.2</aws.version>
+        <tika.version>3.4.0</tika.version>
         <springdoc.version>3.2.1</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <djl.version>0.41.0</djl.version>
@@ -98,6 +99,10 @@
         <dependency><groupId>ai.djl.huggingface</groupId><artifactId>tokenizers</artifactId><version>${djl.version}</version></dependency>
         <dependency><groupId>com.microsoft.playwright</groupId><artifactId>playwright</artifactId><version>${playwright.version}</version></dependency>
         <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId></dependency>
+        <!-- Text of PDF and Office files; only these parser modules, not the whole Tika bundle. -->
+        <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId><version>${tika.version}</version></dependency>
+        <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parser-pdf-module</artifactId><version>${tika.version}</version></dependency>
+        <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parser-microsoft-module</artifactId><version>${tika.version}</version></dependency>
         <dependency><groupId>software.amazon.awssdk</groupId><artifactId>url-connection-client</artifactId></dependency>
         <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>

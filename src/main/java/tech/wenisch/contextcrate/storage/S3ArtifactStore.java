@@ -58,8 +58,11 @@ public class S3ArtifactStore implements ArtifactStore {
     var builder =
         S3Client.builder()
             .region(software.amazon.awssdk.regions.Region.of(c.region() == null || c.region().isBlank() ? "us-east-1" : c.region()))
-            .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
-                software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(c.accessKey(), c.secretKey())))
+            .credentialsProvider(c.accessKey() == null && c.secretKey() == null
+                // Unsigned requests, for public buckets. Never the server's own credentials.
+                ? software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider.create()
+                : software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                    software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(c.accessKey(), c.secretKey())))
             .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(c.pathStyle()).build())
             // Many S3-compatible services do not accept the additional checksums newer SDKs send by default.
             .requestChecksumCalculation(software.amazon.awssdk.core.checksums.RequestChecksumCalculation.WHEN_REQUIRED)

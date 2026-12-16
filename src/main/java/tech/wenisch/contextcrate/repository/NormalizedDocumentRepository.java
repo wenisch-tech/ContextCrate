@@ -36,6 +36,7 @@ public interface NormalizedDocumentRepository extends JpaRepository<NormalizedDo
   List<NormalizedDocument> findByCrateId(UUID crateId);
   List<NormalizedDocument> findByCrateIdAndIndexedFalse(UUID crateId);
   List<NormalizedDocument> findByCrateIdAndCurrentVersionTrue(UUID crateId);
+  List<NormalizedDocument> findByCrateIdAndSourceIdAndCurrentVersionTrue(UUID crateId, UUID sourceId);
   List<NormalizedDocument> findByCrateIdAndCurrentVersionTrueAndIndexedFalse(UUID crateId);
   List<NormalizedDocument> findByCrateIdAndCurrentVersionTrueAndCreatedAtGreaterThanEqual(
       UUID crateId, Instant createdAt);
@@ -67,7 +68,7 @@ public interface NormalizedDocumentRepository extends JpaRepository<NormalizedDo
   @org.springframework.data.jpa.repository.Modifying
   @org.springframework.transaction.annotation.Transactional
   @org.springframework.data.jpa.repository.Query(
-      "update NormalizedDocument d set d.indexed = true, d.indexedAt = :at, d.indexedAtEstimated = false where d.id = :id")
+      "update NormalizedDocument d set d.indexed = true, d.indexedAt = :at, d.indexedAtEstimated = false where d.id = :id and d.currentVersion = true")
   int markIndexed(@org.springframework.data.repository.query.Param("id") UUID id,
       @org.springframework.data.repository.query.Param("at") java.time.Instant at);
 }

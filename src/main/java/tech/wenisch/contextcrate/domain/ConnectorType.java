@@ -3,6 +3,8 @@ package tech.wenisch.contextcrate.domain;
 public enum ConnectorType {
   HTTPS,
   GIT,
+  /** The objects of an S3-compatible bucket. */
+  S3,
   /** Internal: synthetic documents made from rated answers; never created or shown by users. */
   FEEDBACK,
   /** Internal: provenance of the entries of a memory crate. */

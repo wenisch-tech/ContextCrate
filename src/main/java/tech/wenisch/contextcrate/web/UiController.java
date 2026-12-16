@@ -145,13 +145,24 @@ public class UiController {
   @PostMapping("/sources")
   String createSource(@PathVariable UUID crateId, @RequestParam String name,
       @RequestParam(defaultValue = "") String description,
-      @RequestParam ConnectorType connectorType, @RequestParam String endpoint) {
+      @RequestParam ConnectorType connectorType, @RequestParam(defaultValue = "") String endpoint,
+      @RequestParam(defaultValue = "") String s3Endpoint, @RequestParam(defaultValue = "") String s3Region,
+      @RequestParam(defaultValue = "") String s3Bucket, @RequestParam(defaultValue = "") String s3Prefix,
+      @RequestParam(defaultValue = "false") boolean s3PathStyle) {
     access.requireMutable(crateId,CrateMember.Role.EDITOR);
-    SourceConfiguration config = connectorType == ConnectorType.GIT
-        ? SourceConfiguration.git(endpoint)
-        : SourceConfiguration.https(endpoint);
+    SourceConfiguration config = sourceConfiguration(connectorType, endpoint,
+        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle));
     Source source = sources.create(crateId, name, description, connectorType, config);
     return "redirect:/crates/" + crateId + "/sources/" + source.getId();
+  }
+
+  private static SourceConfiguration sourceConfiguration(ConnectorType type, String url,
+      SourceConfiguration.ObjectStorage bucket) {
+    return switch (type) {
+      case GIT -> SourceConfiguration.git(url);
+      case S3 -> SourceConfiguration.s3(bucket);
+      default -> SourceConfiguration.https(url);
+    };
   }
 
   @GetMapping("/sources/{sourceId}")
@@ -180,12 +191,14 @@ public class UiController {
   @PostMapping("/sources/{sourceId}/update")
   String updateSource(@PathVariable UUID crateId, @PathVariable UUID sourceId,
       @RequestParam String name, @RequestParam(defaultValue = "") String description,
-      @RequestParam String endpoint) {
+      @RequestParam(defaultValue = "") String endpoint,
+      @RequestParam(defaultValue = "") String s3Endpoint, @RequestParam(defaultValue = "") String s3Region,
+      @RequestParam(defaultValue = "") String s3Bucket, @RequestParam(defaultValue = "") String s3Prefix,
+      @RequestParam(defaultValue = "false") boolean s3PathStyle) {
     access.requireMutable(crateId, CrateMember.Role.EDITOR);
     Source source = sources.require(crateId, sourceId);
-    SourceConfiguration config = source.getConnectorType() == ConnectorType.GIT
-        ? SourceConfiguration.git(endpoint)
-        : SourceConfiguration.https(endpoint);
+    SourceConfiguration config = sourceConfiguration(source.getConnectorType(), endpoint,
+        new SourceConfiguration.ObjectStorage(s3Endpoint, s3Region, s3Bucket, s3Prefix, s3PathStyle));
     sources.update(crateId, sourceId, name, description, config, source.isEnabled());
     return "redirect:/crates/" + crateId + "/sources/" + sourceId;
   }
@@ -220,6 +233,8 @@ public class UiController {
       @RequestParam(defaultValue = "") String ref,
       @RequestParam(defaultValue = "") String gitUsername,
       @RequestParam(defaultValue = "") String gitToken,
+      @RequestParam(defaultValue = "") String s3AccessKey,
+      @RequestParam(defaultValue = "") String s3SecretKey,
       @RequestParam(defaultValue = "**") String includePatterns,
       @RequestParam(defaultValue = "") String excludePatterns,
       @RequestParam(defaultValue = "3") int maxDepth,
@@ -271,7 +286,7 @@ public class UiController {
     access.requireMutable(crateId, CrateMember.Role.EDITOR);
     Source source = sources.require(crateId, sourceId);
     ingestion.create(crateId, sourceId, name, formConfiguration(source, seedUrl, allowedHost, ref,
-        gitUsername, gitToken,
+        gitUsername, gitToken, s3AccessKey, s3SecretKey,
         includePatterns, excludePatterns, maxDepth, maxPages, maxFiles, maxFileBytes,
         chunkSize, chunkOverlap,
         semanticChunking, breakpointMethod, breakpointValue, semanticMinChars, includeUrlPatterns, excludeUrlPatterns, allowSubdomains,
@@ -292,6 +307,8 @@ public class UiController {
       @RequestParam(defaultValue = "") String ref,
       @RequestParam(defaultValue = "") String gitUsername,
       @RequestParam(defaultValue = "") String gitToken,
+      @RequestParam(defaultValue = "") String s3AccessKey,
+      @RequestParam(defaultValue = "") String s3SecretKey,
       @RequestParam(defaultValue = "**") String includePatterns,
       @RequestParam(defaultValue = "") String excludePatterns,
       @RequestParam(defaultValue = "3") int maxDepth,
@@ -344,7 +361,7 @@ public class UiController {
     Source source = sources.require(crateId, sourceId);
     IngestionJob job = ingestion.requireJob(crateId, sourceId, jobId);
     ingestion.update(crateId, sourceId, jobId, name,
-        formConfiguration(source, seedUrl, allowedHost, ref, gitUsername, gitToken,
+        formConfiguration(source, seedUrl, allowedHost, ref, gitUsername, gitToken, s3AccessKey, s3SecretKey,
             includePatterns, excludePatterns,
             maxDepth, maxPages, maxFiles, maxFileBytes, chunkSize, chunkOverlap,
         semanticChunking, breakpointMethod, breakpointValue, semanticMinChars,
@@ -439,7 +456,7 @@ public class UiController {
 
   private static IngestionConfiguration formConfiguration(Source source, String seedUrl,
       String allowedHost, String ref, String gitUsername, String gitToken,
-      String includePatterns, String excludePatterns,
+      String s3AccessKey, String s3SecretKey, String includePatterns, String excludePatterns,
       int maxDepth, int maxPages, int maxFiles, long maxFileBytes, int chunkSize,
       int chunkOverlap, boolean semanticChunking, String breakpointMethod, double breakpointValue,
       int semanticMinChars, String includeUrlPatterns, String excludeUrlPatterns,
@@ -460,6 +477,9 @@ public class UiController {
       return IngestionConfiguration.git(new IngestionConfiguration.Git(ref, blankToNull(gitUsername),
           blankToNull(gitToken), csv(includePatterns), csv(excludePatterns), maxFiles,
           maxFileBytes, output, trustAllCertificates));
+    if (source.getConnectorType() == ConnectorType.S3)
+      return IngestionConfiguration.s3(new IngestionConfiguration.ObjectStorage(s3AccessKey, s3SecretKey,
+          csv(includePatterns), csv(excludePatterns), maxFiles, maxFileBytes, output, trustAllCertificates));
     CrawlConfiguration.Politeness politeness = new CrawlConfiguration.Politeness(userAgent,
         contact, honorRobots, perHostConcurrency, minimumDelayMillis, timeoutMillis);
     CrawlConfiguration.Reliability reliability = new CrawlConfiguration.Reliability(maxAttempts,

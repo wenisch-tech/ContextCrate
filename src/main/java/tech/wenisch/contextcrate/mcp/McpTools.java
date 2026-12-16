@@ -301,7 +301,8 @@ public class McpTools {
               .withoutSecrets();
       String endpoint = configuration.git() != null
           ? configuration.git().repositoryUrl()
-          : configuration.website() != null ? configuration.website().url() : null;
+          : configuration.objectStorage() != null ? configuration.objectStorage().location()
+              : configuration.website() != null ? configuration.website().url() : null;
       rendered
           .append("\n- ")
           .append(source.getName())

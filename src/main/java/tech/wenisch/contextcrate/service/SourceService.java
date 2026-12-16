@@ -27,6 +27,18 @@ public class SourceService {
   }
 
   private CrateRepository crates;
+  private tech.wenisch.contextcrate.backend.EndpointGuard guard;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setGuard(tech.wenisch.contextcrate.backend.EndpointGuard guard) {
+    this.guard = guard;
+  }
+
+  /** The server calls the endpoint of a bucket, so private networks are refused unless allowed. */
+  private void checkEndpoint(SourceConfiguration config) {
+    if (guard != null && config.objectStorage() != null && !config.objectStorage().endpoint().isEmpty())
+      guard.check(config.objectStorage().endpoint(), false);
+  }
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setCrates(CrateRepository crates) {
@@ -40,6 +52,7 @@ public class SourceService {
     if (crates != null && crates.findById(crateId).map(crate -> crate.getKind() == Crate.Kind.MEMORY).orElse(false))
       throw new IllegalStateException("A memory crate has no document sources");
     validate(type, config);
+    checkEndpoint(config);
     Source value = sources.save(new Source(UUID.randomUUID(), crateId, name, description, type,
         codec.write(config)));
     audits.save(new AuditLog(crateId, actor(), "SOURCE_CREATED", value.getId().toString(),
@@ -53,6 +66,7 @@ public class SourceService {
       boolean enabled) {
     Source source = require(crateId, id);
     validate(source.getConnectorType(), submitted);
+    checkEndpoint(submitted);
     source.update(name, description, codec.write(submitted), enabled);
     return sources.save(source);
   }
@@ -105,6 +119,12 @@ public class SourceService {
     if (config == null) throw new IllegalArgumentException("configuration is required");
     if (type == ConnectorType.GIT) {
       if (config.git() == null) throw new IllegalArgumentException("git configuration is required");
+    } else if (type == ConnectorType.S3) {
+      if (config.objectStorage() == null || config.objectStorage().bucket().isEmpty())
+        throw new IllegalArgumentException("A bucket name is required");
+      String endpoint = config.objectStorage().endpoint();
+      if (!endpoint.isEmpty() && !endpoint.matches("(?i)^https?://[^@\\s]+$"))
+        throw new IllegalArgumentException("The endpoint has to be an http(s) URL without credentials");
     } else {
       if (config.website() == null)
         throw new IllegalArgumentException("HTTPS configuration is required");

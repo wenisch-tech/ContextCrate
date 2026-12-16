@@ -47,6 +47,7 @@ public class DocumentIndexer {
     long started = System.nanoTime();
     var document = documents.findById(payload.entityId()).orElse(null);
     if (document == null) return; // deleted before it was indexed
+    if (!document.isCurrentVersion()) return; // replaced or removed while it waited in the queue
     try {
       indexDocument(payload, document);
     } finally {
@@ -75,7 +76,7 @@ public class DocumentIndexer {
       rechunk(document, Math.max(200, limit.suggestedMaximumCharacters() - retrieval.headerReserve(document.getCrateId())));
     }
     if (documents.markIndexed(document.getId(), java.time.Instant.now()) == 0) {
-      index.delete(document.getCrateId(), document.getId()); // deleted while it was being indexed
+      index.delete(document.getCrateId(), document.getId()); // deleted or replaced while it was being indexed
       return;
     }
     cm.count("ingestion.documents.indexed", document.getCrateId());

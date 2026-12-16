@@ -112,6 +112,10 @@ public class IngestionService {
       locator = web.scope().seedUrl();
       sourceUri = urls.canonicalize(locator);
       stage = WorkStage.WEB_FETCH;
+    } else if (type == ConnectorType.S3) {
+      locator = sourceCodec.read(source.getConfigurationJson(), type).objectStorage().location();
+      sourceUri = locator;
+      stage = WorkStage.OBJECT_FETCH;
     } else {
       SourceConfiguration sourceConfig = sourceCodec.read(source.getConfigurationJson(), type);
       locator = sourceConfig.git().repositoryUrl();
@@ -212,6 +216,11 @@ public class IngestionService {
       CrawlConfiguration.LoginConfiguration login = config.webCrawler().loginConfiguration();
       if (login.authMethod() != CrawlConfiguration.AuthMethod.NONE && !login.isConfigured())
         throw new IllegalArgumentException("Selected HTTPS authentication is incomplete");
+    } else if (source.getConnectorType() == ConnectorType.S3) {
+      if (config.objectStorage() == null)
+        throw new IllegalArgumentException("Object storage ingestion configuration is required");
+      if ((config.objectStorage().accessKey() == null) != (config.objectStorage().secretKey() == null))
+        throw new IllegalArgumentException("Enter both the access key and the secret key, or neither for a public bucket");
     } else if (config.git() == null) {
       throw new IllegalArgumentException("git configuration is required");
     }
@@ -238,6 +247,13 @@ public class IngestionService {
           replacement.username(), old.token(), replacement.includePatterns(),
           replacement.excludePatterns(), replacement.maxFiles(), replacement.maxFileBytes(),
           replacement.output(), replacement.trustAllCertificates()));
+    }
+    if (type == ConnectorType.S3 && existing.objectStorage() != null && submitted != null
+        && submitted.objectStorage() != null && submitted.objectStorage().secretKey() == null
+        // The stored secret belongs to its access key: a different or removed access key needs its own.
+        && java.util.Objects.equals(submitted.objectStorage().accessKey(), existing.objectStorage().accessKey())) {
+      return IngestionConfiguration.s3(submitted.objectStorage().withKeys(
+          existing.objectStorage().accessKey(), existing.objectStorage().secretKey()));
     }
     if (type != ConnectorType.HTTPS || existing.webCrawler() == null
         || submitted == null || submitted.webCrawler() == null) return submitted;

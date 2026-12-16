@@ -72,7 +72,7 @@ public class IndexRebuildService {
         crate.activateGeneration(generation);crates.save(crate);
       });
       // Deletions during the rebuild only reached the old generation; repeat them on the one that is active now.
-      for(UUID id:written)if(!documents.existsById(id))index.delete(crateId,id);
+      for(UUID id:written)if(!documents.findById(id).map(d->d.isCurrentVersion()).orElse(false))index.delete(crateId,id);
       return count;
     }catch(Exception e){
       transactions.executeWithoutResult(status->{record.fail(e);generations.save(record);});

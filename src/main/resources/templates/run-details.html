@@ -75,7 +75,7 @@
             <span th:text="${config.webCrawler.reliability.renderMode}"></span>
           </div>
         </div>
-        <div class="card-body" th:if="${source.connectorType.name() == 'GIT'}">
+        <div class="card-body" th:if="${source.connectorType.name() == 'S3'}"><div class="backend-row"><span>Maximum files</span><span th:text="${config.objectStorage.maxFiles}"></span></div><div class="backend-row"><span>Maximum file size</span><span th:text="${config.objectStorage.maxFileBytes}"></span></div></div><div class="card-body" th:if="${source.connectorType.name() == 'GIT'}">
           <div class="backend-row"><span>Requested ref</span><code th:text="${config.git.ref.isBlank() ? '(default branch)' : config.git.ref}"></code></div>
           <div class="backend-row"><span>Maximum files</span><span th:text="${config.git.maxFiles}"></span></div>
           <div class="backend-row"><span>Maximum file size</span><span th:text="${config.git.maxFileBytes}"></span></div>

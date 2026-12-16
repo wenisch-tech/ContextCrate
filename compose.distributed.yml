@@ -43,6 +43,9 @@ services:
   source-git:
     <<: *contextcrate
     environment: { <<: *environment, CONTEXTCRATE_ROLE: source-git }
+  source-s3:
+    <<: *contextcrate
+    environment: { <<: *environment, CONTEXTCRATE_ROLE: source-s3 }
   crawler-browser:
     <<: *contextcrate
     image: ghcr.io/wenisch-tech/contextcrate-browser:latest

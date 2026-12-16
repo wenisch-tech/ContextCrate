@@ -24,6 +24,7 @@ public final class PipelineTypes {
   public enum WorkStage {
     WEB_FETCH,
     GIT_FETCH,
+    OBJECT_FETCH,
     BROWSER_FETCH,
     PARSE,
     DISCOVERY,

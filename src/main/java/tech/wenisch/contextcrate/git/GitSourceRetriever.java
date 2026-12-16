@@ -9,7 +9,6 @@ import java.nio.file.*;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.*;
-import java.util.regex.Pattern;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.transport.HttpTransport;
@@ -24,6 +23,7 @@ import tech.wenisch.contextcrate.repository.*;
 import tech.wenisch.contextcrate.service.*;
 import tech.wenisch.contextcrate.storage.ArtifactStore;
 import tech.wenisch.contextcrate.util.InsecureSsl;
+import tech.wenisch.contextcrate.util.PathGlobs;
 
 @Service
 public class GitSourceRetriever {
@@ -108,7 +108,7 @@ public class GitSourceRetriever {
         continue;
       String relative = checkout.relativize(file).toString().replace('\\', '/');
       if (relative.startsWith(".git/")
-          || !included(relative, config.includePatterns(), config.excludePatterns()))
+          || !PathGlobs.included(relative, config.includePatterns(), config.excludePatterns()))
         continue;
       long size = Files.size(file);
       boolean image = imageSettings != null && tech.wenisch.contextcrate.service.chunking.ImageFilter.isImagePath(relative)
@@ -190,39 +190,6 @@ public class GitSourceRetriever {
     if (lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")) return "image/jpeg";
     if (lowerPath.endsWith(".png")) return "image/png";
     return "image/" + lowerPath.substring(lowerPath.lastIndexOf('.') + 1);
-  }
-
-  private static boolean included(String path, List<String> includes, List<String> excludes) {
-    boolean include = includes.stream().anyMatch(pattern -> glob(pattern).matcher(path).matches());
-    return include && excludes.stream().noneMatch(pattern -> glob(pattern).matcher(path).matches());
-  }
-
-  /**
-   * Glob with gitignore-like conveniences: {@code *.java} matches in any directory, a trailing
-   * slash matches a whole directory, {@code **}/ matches zero or more directories.
-   */
-  static Pattern glob(String value) {
-    String normalized = value.strip().replace('\\', '/');
-    if (normalized.startsWith("/")) normalized = normalized.substring(1);
-    else if (!normalized.contains("/") && !normalized.equals("**")) normalized = "**/" + normalized;
-    if (normalized.endsWith("/")) normalized = normalized + "**";
-    StringBuilder regex = new StringBuilder("^");
-    for (int i = 0; i < normalized.length(); i++) {
-      char c = normalized.charAt(i);
-      if (c == '*') {
-        if (i + 1 < normalized.length() && normalized.charAt(i + 1) == '*') {
-          if (i + 2 < normalized.length() && normalized.charAt(i + 2) == '/') {
-            regex.append("(?:.*/)?");
-            i += 2;
-          } else {
-            regex.append(".*");
-            i++;
-          }
-        } else regex.append("[^/]*");
-      } else if (c == '?') regex.append("[^/]");
-      else regex.append(Pattern.quote(String.valueOf(c)));
-    }
-    return Pattern.compile(regex.append("$").toString());
   }
 
   private static boolean binary(byte[] bytes) {
