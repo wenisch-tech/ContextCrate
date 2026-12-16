@@ -117,10 +117,20 @@ public class UiController {
     model.addAttribute("currentUser", access.currentUser());
   }
 
+  private tech.wenisch.contextcrate.service.CrateDashboardService dashboardSummary;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setDashboardSummary(tech.wenisch.contextcrate.service.CrateDashboardService value) {
+    this.dashboardSummary = value;
+  }
+
   @GetMapping({"", "/"})
   String dashboard(@PathVariable UUID crateId, Model model) {
     model.addAttribute("properties", properties);
     model.addAttribute("liveSnapshot", liveView.snapshot(crateId, null));
+    model.addAttribute("overview", dashboardSummary.overview(
+        (tech.wenisch.contextcrate.domain.Crate) model.getAttribute("crate"),
+        (CrateMember.Role) model.getAttribute("crateRole")));
     return "dashboard";
   }
 

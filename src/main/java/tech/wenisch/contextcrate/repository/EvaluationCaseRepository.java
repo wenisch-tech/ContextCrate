@@ -41,4 +41,5 @@ public interface EvaluationCaseRepository extends JpaRepository<EvaluationCase, 
   @Modifying
   @Query("delete from EvaluationCase c where c.crateId = :crateId and c.createdAt < :before")
   int deleteOlderThan(@Param("crateId") UUID crateId, @Param("before") Instant before);
+  long countByCrateIdAndAnswerStatusAndIgnoredRuleIdIsNullAndCreatedAtAfter(java.util.UUID crateId, String answerStatus, java.time.Instant since);
 }

@@ -130,6 +130,12 @@ public class EvaluationAdminService {
         cases.countByCrateIdAndStatus(crateId, EvaluationCase.Status.FAILED), averages(live), averages(goldenCases), trend);
   }
 
+  /** Live questions since {@code since} that could not be answered at all. */
+  @Transactional(readOnly = true)
+  public long unanswered(UUID crateId, Instant since) {
+    return cases.countByCrateIdAndAnswerStatusAndIgnoredRuleIdIsNullAndCreatedAtAfter(crateId, "UNANSWERED", since);
+  }
+
   /**
    * Report over {@code [from, to)}. Topics and tags are grouped over all matching live cases (at most
    * {@link #MAX_REPORT_CASES}); the question list shows the newest {@link #MAX_REPORT_ROWS}.

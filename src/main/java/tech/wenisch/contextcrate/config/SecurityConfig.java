@@ -58,7 +58,7 @@ public class SecurityConfig {
     HttpSecurity security = http.authorizeHttpRequests(
             a ->
                 a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
-                    .requestMatchers("/css/**", "/js/**", "/img/**", "/actuator/health/**", "/feedback/**")
+                    .requestMatchers("/css/**", "/js/**", "/img/**", "/fonts/**", "/actuator/health/**", "/feedback/**")
                     .permitAll()
                     // Metrics carry crate names, document titles and URIs across all crates.
                     .requestMatchers("/actuator/prometheus", "/actuator/metrics/**")

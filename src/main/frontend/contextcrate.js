@@ -2,9 +2,9 @@ import Alpine from 'alpinejs';
 import { knowledgeGraph } from './knowledge-graph.js';
 import { createIcons, X, Menu, LayoutDashboard, Network, Files, ScanSearch, Activity,
   Settings2, KeyRound, Boxes, Shield, ArrowLeftRight, UserRound, LockKeyhole, Braces,
-  LogOut, Plus, Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints, ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause } from 'lucide';
+  LogOut, Plus, Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints, ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause, Globe, GitBranch, Database, Cloud, Brain } from 'lucide';
 
-const icons = { X, Menu, LayoutDashboard, Network, Files, ScanSearch, Activity, Settings2,
+const icons = { Globe, GitBranch, Database, Cloud, Brain, X, Menu, LayoutDashboard, Network, Files, ScanSearch, Activity, Settings2,
   KeyRound, Boxes, Shield, ArrowLeftRight, UserRound, LockKeyhole, Braces, LogOut, Plus,
   Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints,
   ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause };
@@ -175,6 +175,30 @@ Alpine.data('liveView', (crateId, runId = '') => ({
     this.pollTimer = setInterval(() => this.refresh(), 5000);
   },
   stopPolling() { clearInterval(this.pollTimer); this.pollTimer = null; }
+}));
+
+// The status line, sources and quality of the Overview are rendered by the server. When the live
+// numbers show that something changed, fetch the page again and swap those regions.
+Alpine.data('overviewRefresh', () => ({
+  seen: null, timer: null,
+  watch(state) {
+    if (!state) return;
+    const now = JSON.stringify([state.metrics, state.indexHealth.healthy, state.runs.map(run => run.status)]);
+    if (this.seen === null || this.seen === now) { this.seen = now; return; }
+    this.seen = now;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.reload(), 1500);
+  },
+  async reload() {
+    const response = await fetch(location.href, { headers: { Accept: 'text/html' } }).catch(() => null);
+    if (!response?.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    this.$root.querySelectorAll('[data-refresh]').forEach(region => {
+      const next = page.querySelector(`[data-refresh="${region.dataset.refresh}"]`);
+      if (next) region.innerHTML = next.innerHTML;
+    });
+    createIcons({ icons });
+  }
 }));
 
 Alpine.data('providerFields', (embedding, reranking, strategy) => ({

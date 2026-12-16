@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New crate Overview**, in the style of contextcrate.eu: it says what needs attention and what to do next, shows sources by type flowing through the crate to answers, the RAG options and models in use and, for owners, answer quality. It updates itself while runs progress. Fixed: the pipeline did not count S3 and Nextcloud work.
 - **Nextcloud sources**: choose a folder of a Nextcloud in a folder browser; it is read recursively and indexed like a bucket, and deleted or renamed files are removed. Sign-in with user name and app password, stored with the source. New worker role `source-nextcloud` for distributed deployments. See Features → Nextcloud.
 - **S3 / object storage sources**: a bucket (AWS S3, MinIO and other S3-compatible stores) is read recursively and indexed, including PDF, Word, Excel and PowerPoint files. Documents of deleted objects are removed. New worker role `source-s3` for distributed deployments. See Features → Object storage.
 - **Error page**: errors in the browser now show a ContextCrate page with details that can be copied and a way back to the start page, instead of the Whitelabel page. Fixed: a rejected form value (for example an invalid regex rule or setting) ended in a server error.

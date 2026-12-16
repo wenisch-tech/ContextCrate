@@ -20,7 +20,7 @@ class DashboardTemplateTest {
         .contains("Chunks", "Active runs", "Failed work", "Pipeline activity")
         .contains("Document index", "Sources monitored", "Indexing activity", "Documents indexed")
         .contains("analytics-chart", "contextcrate-logo-clean.png", "last 24h")
-        .contains("WEB_FETCH", "GIT_FETCH", "BROWSER_FETCH", "PARSE", "DISCOVERY", "EXTRACT", "INDEX")
+        .contains("WEB_FETCH", "GIT_FETCH", "BROWSER_FETCH", "S3_FETCH", "NEXTCLOUD_FETCH", "PARSE", "DISCOVERY", "EXTRACT", "INDEX")
         .contains("x-cloak", "PROCESSING")
         .doesNotContain("pipeline?.[k]?.COMPLETED")
         .doesNotContain("answer-form", "content-search")
