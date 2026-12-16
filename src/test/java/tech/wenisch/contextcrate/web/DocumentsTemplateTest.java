@@ -10,7 +10,7 @@ class DocumentsTemplateTest {
   @Test
   void catalogueIncludesSearchSortAndPagination() throws IOException {
     String html = template("documents.html");
-    assertThat(html).contains("Search indexed content", "name=\"contentQ\"",
+    assertThat(html).contains("Search indexed content", "'contentQ'",
         "Search title or source URI", "sort='title'", "sort='uri'",
         "sort='chunks'", "sort='indexed'", "documentPage.totalPages");
   }

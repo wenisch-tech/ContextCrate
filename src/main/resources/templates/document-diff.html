@@ -1,3 +1,11 @@
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document diff · ContextCrate</title><link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
-<body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header><main class="page"><p class="eyebrow">VERSION DIFF</p><div class="d-flex justify-content-between align-items-start gap-3 mb-4"><div><h1 th:text="${document.title ?: '(untitled)'}"></h1><p class="text-secondary mb-0" th:text="|Comparing v${previous.versionNumber} to v${document.versionNumber}|"></p></div><a class="btn btn-outline-secondary" th:href="@{/crates/{crateId}/documents/{id}(crateId=${crate.id},id=${document.id})}">Back to document</a></div><div class="card panel"><div class="card-body"><pre class="mb-0"><code th:text="${diff}"></code></pre></div></div></main></body></html>
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><head><th:block th:replace="~{fragments :: head('Document diff')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Changes')}"></header><div th:replace="~{fragments :: elevation}"></div>
+<main class="ov"><div class="ov-wrap ov-page">
+  <nav class="ov-crumbs" aria-label="Breadcrumb"><a th:href="@{/crates/{id}/documents(id=${crate.id})}">Documents</a><span aria-hidden="true">/</span><a th:href="@{/crates/{crateId}/documents/{id}(crateId=${crate.id},id=${document.id})}" th:text="${document.title ?: '(untitled)'}"></a></nav>
+  <div class="ov-phead"><div><h1>What changed</h1><p th:text="|Version ${previous.versionNumber} compared to version ${document.versionNumber}. Removed lines start with -, added lines with +.|"></p></div></div>
+  <pre class="ov-diff" data-diff><code th:text="${diff}"></code></pre>
+</div></main>
+</div>
+</body></html>

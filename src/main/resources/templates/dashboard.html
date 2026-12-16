@@ -39,7 +39,7 @@
           </dl>
           <h3>Pipeline activity</h3>
           <ol class="ov-stages">
-            <template x-for="stage in [{name:'Acquire',keys:['WEB_FETCH','GIT_FETCH','BROWSER_FETCH','S3_FETCH','NEXTCLOUD_FETCH']},{name:'Parse',keys:['PARSE']},{name:'Discover',keys:['DISCOVERY']},{name:'Extract',keys:['EXTRACT']},{name:'Index',keys:['INDEX']}]" :key="stage.name">
+            <template x-for="stage in [{name:'Acquire',keys:['WEB_FETCH','GIT_FETCH','BROWSER_FETCH','OBJECT_FETCH','NEXTCLOUD_FETCH']},{name:'Parse',keys:['PARSE']},{name:'Discover',keys:['DISCOVERY']},{name:'Extract',keys:['EXTRACT']},{name:'Index',keys:['INDEX']}]" :key="stage.name">
               <li :class="{'is-active':stage.keys.some(k=>(state?.pipeline?.[k]?.PROCESSING||0)>0), 'is-bad':stage.keys.some(k=>(state?.pipeline?.[k]?.FAILED||0)+(state?.pipeline?.[k]?.DEAD_LETTERED||0)>0)}">
                 <span x-text="stage.name"></span>
                 <strong x-text="stage.keys.reduce((n,k)=>n+(state?.pipeline?.[k]?.PENDING||0)+(state?.pipeline?.[k]?.RETRY_WAITING||0)+(state?.pipeline?.[k]?.PROCESSING||0),0)"></strong>

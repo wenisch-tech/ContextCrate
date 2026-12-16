@@ -1,133 +1,60 @@
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Run details · ContextCrate</title>
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><head><th:block th:replace="~{fragments :: head('Run details')}"></th:block></head>
+<body class="app-shell" x-data="liveView($el.dataset.crateId, $el.dataset.runId)" th:data-crate-id="${crate.id}" th:data-run-id="${run.id}">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Ingestion run')}"></header><div th:replace="~{fragments :: elevation}"></div>
+<main class="ov" x-data="overviewRefresh" x-effect="watch(state)"><div class="ov-wrap ov-page">
+  <nav class="ov-crumbs" aria-label="Breadcrumb"><a th:href="@{/crates/{id}/sources(id=${crate.id})}">Sources</a><span aria-hidden="true">/</span><a th:href="@{/crates/{crateId}/sources/{sourceId}(crateId=${crate.id},sourceId=${source.id})}" th:text="${source.name}"></a></nav>
 
-
-  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script>
-</head>
-<body x-data="liveView($el.dataset.crateId, $el.dataset.runId)" th:data-crate-id="${crate.id}" th:data-run-id="${run.id}">
-<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header>
-<main class="page">
-  <div class="d-flex justify-content-between align-items-start mb-4">
-    <div>
-      <p class="eyebrow">RUN DETAILS</p>
-      <h1 class="display-6 fw-semibold" th:text="${job.name}">Job name</h1>
-      <p class="text-secondary">Detailed information about this ingestion run</p>
-    </div>
-    <div class="d-flex gap-2">
-      <a class="btn btn-outline-secondary" th:href="@{/crates/{id}(id=${crate.id})}">Back to overview</a>
-    </div>
-  </div>
-
-  <div class="row g-4 mb-4">
-    <div class="col-md-6">
-      <div class="card panel h-100">
-        <div class="card-header">Run information</div>
-        <div class="card-body">
-          <div class="backend-row">
-            <span>Run ID</span>
-            <code class="font-monospace" th:text="${run.id}"></code>
-          </div>
-          <div class="backend-row">
-            <span>Status</span>
-            <span class="status-pill" :class="{'status-pill--warn':(state?.run?.summary?.status ?? $el.dataset.initial)==='COMPLETED_WITH_WARNINGS'}" x-text="(state?.run?.summary?.status ?? $el.dataset.initial).replace(/_/g,' ')" th:data-initial="${run.status}" th:classappend="${run.status.name()=='COMPLETED_WITH_WARNINGS'} ? 'status-pill--warn'" th:text="${#strings.replace(run.status.name(),'_',' ')}"></span>
-          </div>
-          <div class="backend-row">
-            <span>Started at</span>
-            <span th:text="${run.startedAt}"></span>
-          </div>
-          <div class="backend-row" th:if="${run.finishedAt != null}">
-            <span>Finished at</span>
-            <span th:text="${run.finishedAt}"></span>
-          </div>
-          <div class="backend-row">
-            <span>Source</span>
-            <span th:text="${source.name}"></span>
-          </div>
-          <div class="backend-row" th:if="${run.resolvedRevision != null}">
-            <span>Resolved revision</span>
-            <code th:text="${run.resolvedRevision}"></code>
-          </div>
-        </div>
+  <div data-refresh="head" th:with="s=${run.status.name()}">
+    <div class="ov-phead ov-status" th:classappend="${s == 'COMPLETED'} ? 'is-good' : (${s == 'FAILED'} ? 'is-bad' : (${s == 'RUNNING'} ? 'is-busy' : 'is-warn'))">
+      <div>
+        <h1><span class="ov-dot" aria-hidden="true"></span><th:block th:text="${s == 'COMPLETED' ? 'Run completed' : s == 'COMPLETED_WITH_WARNINGS' ? 'Completed with warnings' : s == 'FAILED' ? 'Run failed' : s == 'RUNNING' ? 'Run in progress' : s == 'PAUSED' ? 'Run paused' : 'Run cancelled'}"></th:block></h1>
+        <p><th:block th:text="${job.name}"></th:block>, started <time th:datetime="${run.startedAt}" th:text="${run.startedAt}"></time><th:block th:text="${run.finishedAt != null ? ', took ' + duration : ', running for ' + duration}"></th:block>.</p>
+      </div>
+      <div class="ov-actions">
+        <a class="ov-btn" th:classappend="${s != 'FAILED'} ? 'ov-btn-primary'" th:href="@{/crates/{id}/documents(id=${crate.id},sourceId=${source.id})}"><i data-lucide="files" class="size-4"></i>Documents</a>
+        <a class="ov-btn" th:classappend="${s == 'FAILED'} ? 'ov-btn-primary'" th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).EDITOR)}" th:href="@{/crates/{crateId}/sources/{sourceId}/edit(crateId=${crate.id},sourceId=${source.id})}">Check source settings</a>
       </div>
     </div>
-    <div class="col-md-6">
-      <div class="card panel h-100">
-        <div class="card-header">Configuration</div>
-        <div class="card-body" th:if="${source.connectorType.name() == 'HTTPS'}">
-          <div class="backend-row">
-            <span>Max depth</span>
-            <span th:text="${config.webCrawler.scope.maxDepth}"></span>
-          </div>
-          <div class="backend-row">
-            <span>Max pages</span>
-            <span th:text="${config.webCrawler.scope.maxPages}"></span>
-          </div>
-          <div class="backend-row">
-            <span>User agent</span>
-            <span th:text="${config.webCrawler.politeness.userAgent}"></span>
-          </div>
-          <div class="backend-row">
-            <span>Render mode</span>
-            <span th:text="${config.webCrawler.reliability.renderMode}"></span>
-          </div>
-        </div>
-        <div class="card-body" th:if="${source.connectorType.name() == 'S3'}"><div class="backend-row"><span>Maximum files</span><span th:text="${config.objectStorage.maxFiles}"></span></div><div class="backend-row"><span>Maximum file size</span><span th:text="${config.objectStorage.maxFileBytes}"></span></div></div><div class="card-body" th:if="${source.connectorType.name() == 'NEXTCLOUD'}"><div class="backend-row"><span>Maximum files</span><span th:text="${config.nextcloud.maxFiles}"></span></div><div class="backend-row"><span>Maximum file size</span><span th:text="${config.nextcloud.maxFileBytes}"></span></div></div><div class="card-body" th:if="${source.connectorType.name() == 'GIT'}">
-          <div class="backend-row"><span>Requested ref</span><code th:text="${config.git.ref.isBlank() ? '(default branch)' : config.git.ref}"></code></div>
-          <div class="backend-row"><span>Maximum files</span><span th:text="${config.git.maxFiles}"></span></div>
-          <div class="backend-row"><span>Maximum file size</span><span th:text="${config.git.maxFileBytes}"></span></div>
-        </div>
-      </div>
+    <div class="ov-error" role="alert" th:if="${failure != null and s != 'COMPLETED'}"><h2>What went wrong</h2><p th:text="${failure}"></p></div>
+  </div>
+
+  <div data-refresh="totals">
+    <dl class="ov-strip ov-strip-3"><div><dt>Discovered</dt><dd th:text="${frontierTotal}">0</dd></div><div><dt>Fetched</dt><dd th:text="${frontierFetched}">0</dd></div><div><dt>Failed</dt><dd th:text="${frontierFailed}" th:classappend="${frontierFailed > 0} ? 'text-bad-500'">0</dd></div></dl>
+  </div>
+
+  <div class="ov-split ov-section">
+    <div class="ov-primary">
+      <section data-refresh="pipeline">
+        <div class="ov-title"><h2>Pipeline</h2></div>
+        <ol class="ov-steps" th:if="${!stages.empty}"><li th:each="stage:${stages}" th:classappend="${stage.failed > 0} ? 'is-bad' : (${stage.open > 0} ? 'is-active' : '')"><span th:text="${stage.label}"></span><strong th:text="${stage.done}"></strong><small th:text="${stage.failed > 0 ? stage.failed + ' failed' : (stage.open > 0 ? stage.open + ' open' : 'done')}"></small></li></ol>
+        <p class="empty-state ov-panel" th:if="${pipelineWork.empty}">No pipeline work has been recorded yet.</p>
+        <details class="ov-more" th:if="${!pipelineWork.empty}"><summary th:text="|Every work item (${pipelineWork.size()}${pipelineWork.size() == 100 ? ', newest first' : ''})|"></summary>
+          <div class="ov-panel ov-list"><table class="ov-table"><thead><tr><th>Step</th><th>Status</th><th class="ov-num">Attempts</th><th>Updated</th></tr></thead><tbody><tr th:each="item:${pipelineWork}"><td data-label="Step" class="ov-main"><span th:text="${stageLabels[item.stage.name()] ?: item.stage}"></span><small class="text-bad-500" th:if="${item.lastError != null}" th:text="${item.lastError}"></small></td><td data-label="Status"><span class="ov-pill" th:classappend="${item.status.name() == 'COMPLETED'} ? 'is-good' : (${item.status.name() == 'FAILED' or item.status.name() == 'DEAD_LETTERED'} ? 'is-bad' : 'is-warn')" th:text="${statusLabels[item.status.name()]}"></span></td><td data-label="Attempts" class="ov-num" th:text="${item.attempts}"></td><td data-label="Updated"><time th:datetime="${item.updatedAt}" th:text="${item.updatedAt}"></time></td></tr></tbody></table></div>
+        </details>
+      </section>
+
+      <section class="ov-section" data-refresh="fetches">
+        <div class="ov-title"><h2>What was read</h2><small class="ov-note" th:if="${fetches.size() == 100}">Newest 100</small></div>
+        <div class="ov-panel ov-list"><table class="ov-table"><thead><tr><th>Address</th><th>Result</th><th class="ov-num">Duration</th><th>Time</th></tr></thead><tbody>
+          <tr th:each="fetch:${fetches}"><td data-label="Address" class="ov-main"><span th:text="${fetch.requestedLocator}"></span><small class="text-bad-500" th:if="${fetch.errorMessage}" th:text="${fetch.errorMessage}"></small></td><td data-label="Result"><span><span class="ov-pill" th:classappend="${fetch.outcome.name() == 'SUCCEEDED'} ? 'is-good' : 'is-warn'" th:text="${#strings.capitalize(#strings.toLowerCase(#strings.replace(fetch.outcome.name(),'_',' ')))}"></span> <small th:if="${fetch.statusCode != null}" th:text="${fetch.statusCode}"></small></span></td><td data-label="Duration" class="ov-num" th:text="${fetch.durationMs != null ? fetch.durationMs + ' ms' : '—'}"></td><td data-label="Time"><time th:datetime="${fetch.fetchedAt}" th:text="${fetch.fetchedAt}"></time></td></tr>
+          <tr th:if="${fetches.empty}"><td colspan="4" class="empty-state">Nothing was read in this run.</td></tr>
+        </tbody></table></div>
+      </section>
     </div>
-  </div>
 
-  <div class="row g-3 mb-4">
-    <div class="col-md-4"><div class="metric-card"><span>Discovered</span><strong x-text="state?.run?.discovered ?? $el.dataset.initial" th:data-initial="${frontierTotal}" th:text="${frontierTotal}">0</strong></div></div>
-    <div class="col-md-4"><div class="metric-card"><span>Fetched</span><strong x-text="state?.run?.fetched ?? $el.dataset.initial" th:data-initial="${frontierFetched}" th:text="${frontierFetched}">0</strong></div></div>
-    <div class="col-md-4"><div class="metric-card"><span>Failed</span><strong x-text="state?.run?.failed ?? $el.dataset.initial" th:data-initial="${frontierFailed}" th:text="${frontierFailed}">0</strong></div></div>
+    <aside class="ov-aside">
+      <h2>Settings used</h2>
+      <dl class="ov-facts">
+        <th:block th:if="${source.connectorType.name() == 'HTTPS'}"><div><dt>Max depth</dt><dd th:text="${config.webCrawler.scope.maxDepth}"></dd></div><div><dt>Max pages</dt><dd th:text="${config.webCrawler.scope.maxPages}"></dd></div><div><dt>Render mode</dt><dd th:text="${config.webCrawler.reliability.renderMode}"></dd></div><div><dt>User agent</dt><dd th:text="${config.webCrawler.politeness.userAgent}"></dd></div></th:block>
+        <th:block th:if="${source.connectorType.name() == 'GIT'}"><div><dt>Requested ref</dt><dd th:text="${config.git.ref.isBlank() ? '(default branch)' : config.git.ref}"></dd></div><div><dt>Maximum files</dt><dd th:text="${config.git.maxFiles}"></dd></div><div><dt>Maximum file size</dt><dd th:text="|${#numbers.formatDecimal(config.git.maxFileBytes / 1048576.0, 1, 1)} MB|"></dd></div></th:block>
+        <th:block th:if="${source.connectorType.name() == 'S3'}"><div><dt>Maximum files</dt><dd th:text="${config.objectStorage.maxFiles}"></dd></div><div><dt>Maximum file size</dt><dd th:text="|${#numbers.formatDecimal(config.objectStorage.maxFileBytes / 1048576.0, 1, 1)} MB|"></dd></div></th:block>
+        <th:block th:if="${source.connectorType.name() == 'NEXTCLOUD'}"><div><dt>Maximum files</dt><dd th:text="${config.nextcloud.maxFiles}"></dd></div><div><dt>Maximum file size</dt><dd th:text="|${#numbers.formatDecimal(config.nextcloud.maxFileBytes / 1048576.0, 1, 1)} MB|"></dd></div></th:block>
+        <div th:if="${run.resolvedRevision != null}"><dt>Revision</dt><dd><code class="ov-hash" th:text="${run.resolvedRevision}"></code></dd></div>
+        <div><dt>Run ID</dt><dd><code class="ov-hash" th:text="${run.id}"></code></dd></div>
+      </dl>
+    </aside>
   </div>
-
-  <div class="card panel">
-    <div class="card-header">Recent acquisitions</div>
-    <div class="table-responsive">
-      <table class="table mb-0 align-middle">
-        <thead><tr><th>Requested locator</th><th>Result</th><th>Status</th><th>Duration</th><th>Acquired</th></tr></thead>
-        <tbody>
-        <tr th:each="fetch:${fetches}">
-          <td class="text-break"><span th:text="${fetch.requestedLocator}"></span><div class="small text-danger" th:if="${fetch.errorMessage}" th:text="${fetch.errorMessage}"></div></td>
-          <td><span class="status-pill" th:text="${fetch.outcome}"></span></td>
-          <td th:text="${fetch.statusCode != null ? fetch.statusCode : '—'}"></td>
-          <td th:text="${fetch.durationMs != null ? fetch.durationMs + ' ms' : '—'}"></td>
-          <td th:text="${fetch.fetchedAt}"></td>
-        </tr>
-        <tr th:if="${fetches.empty}"><td colspan="5" class="empty-state">No acquisition attempts have been recorded yet.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card panel mt-4">
-    <div class="card-header">Pipeline activity</div>
-    <div class="table-responsive">
-      <table class="table mb-0 align-middle">
-        <thead><tr><th>Stage</th><th>Status</th><th>Attempts</th><th>Last updated</th><th>Last error</th></tr></thead>
-        <tbody>
-        <tr th:each="item:${pipelineWork}">
-          <td th:text="${item.stage}"></td>
-          <td><span class="status-pill" th:text="${item.status}"></span></td>
-          <td th:text="${item.attempts}"></td>
-          <td th:text="${item.updatedAt}"></td>
-          <td class="text-danger text-break" th:text="${item.lastError ?: '—'}"></td>
-        </tr>
-        <tr th:if="${pipelineWork.empty}"><td colspan="5" class="empty-state">No pipeline work has been recorded yet.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</main>
-
-</body>
-</html>
+</div></main>
+</div>
+</body></html>

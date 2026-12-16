@@ -467,7 +467,13 @@ public class UiController {
         "frontierFailed",
         sourceItems.countByRunIdAndStatus(
             id, tech.wenisch.contextcrate.domain.PipelineTypes.FrontierStatus.FAILED));
-    model.addAttribute("pipelineWork", pipelineWork.findTop100ByCorrelationIdOrderByUpdatedAtDesc(id));
+    var work = pipelineWork.findTop100ByCorrelationIdOrderByUpdatedAtDesc(id);
+    model.addAttribute("pipelineWork", work);
+    model.addAttribute("stages", RunPresentation.stages(work));
+    model.addAttribute("stageLabels", RunPresentation.stageLabels());
+    model.addAttribute("statusLabels", RunPresentation.statusLabels());
+    model.addAttribute("failure", RunPresentation.failure(work));
+    model.addAttribute("duration", RunPresentation.duration(run.getStartedAt(), run.getFinishedAt()));
     model.addAttribute("liveSnapshot", liveView.snapshot(crateId, id));
 
     return "run-details";
@@ -546,7 +552,10 @@ public class UiController {
     model.addAttribute("contentQuery", contentQ);
     model.addAttribute("sourceId", sourceId);
     model.addAttribute("filteredSource", filteredSource);
-    model.addAttribute("availableSources", sources.list(crateId));
+    var availableSources = sources.list(crateId);
+    model.addAttribute("availableSources", availableSources);
+    model.addAttribute("sourceNames", availableSources.stream()
+        .collect(java.util.stream.Collectors.toMap(Source::getId, Source::getName)));
     model.addAttribute("searchResults", contentQ.isBlank() ? null
         : index.search(new SearchIndex.SearchRequest(crateId, contentQ, 20, null, null, null)));
     model.addAttribute("sort", requestedSort.name().toLowerCase(Locale.ROOT));

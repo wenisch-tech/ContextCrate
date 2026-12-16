@@ -177,17 +177,42 @@ Alpine.data('liveView', (crateId, runId = '') => ({
   stopPolling() { clearInterval(this.pollTimer); this.pollTimer = null; }
 }));
 
+// The server renders instants in ISO form; show them in the reader's locale and time zone.
+function formatTimes(root = document) {
+  root.querySelectorAll('time[datetime]').forEach(element => {
+    const value = new Date(element.dateTime);
+    if (!Number.isNaN(value.getTime())) element.textContent = value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  });
+}
+
+// A unified diff arrives as one escaped text; wrap its lines so additions and removals can be coloured.
+function colourDiff() {
+  document.querySelectorAll('[data-diff] code').forEach(code => {
+    const lines = code.textContent.split('\n').map(line => {
+      const span = document.createElement('span');
+      span.textContent = line || ' ';
+      if (line.startsWith('+') && !line.startsWith('+++')) span.className = 'is-added';
+      else if (line.startsWith('-') && !line.startsWith('---')) span.className = 'is-removed';
+      else if (line.startsWith('@@')) span.className = 'is-hunk';
+      return span;
+    });
+    code.replaceChildren(...lines);
+  });
+}
+
 // The status line, sources and quality of the Overview are rendered by the server. When the live
 // numbers show that something changed, fetch the page again and swap those regions.
 Alpine.data('overviewRefresh', () => ({
   seen: null, timer: null,
   watch(state) {
     if (!state) return;
-    const now = JSON.stringify([state.metrics, state.indexHealth.healthy, state.runs.map(run => run.status)]);
+    const run = state.run;
+    const now = JSON.stringify([state.metrics, state.indexHealth.healthy, state.runs.map(item => item.status),
+      run && [run.summary.status, run.discovered, run.fetched, run.failed, run.work.map(item => item.status)]]);
     if (this.seen === null || this.seen === now) { this.seen = now; return; }
     this.seen = now;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.reload(), 1500);
+    // Throttled rather than debounced, so a busy run cannot keep postponing the update.
+    this.timer ??= setTimeout(() => { this.timer = null; this.reload(); }, 1500);
   },
   async reload() {
     const response = await fetch(location.href, { headers: { Accept: 'text/html' } }).catch(() => null);
@@ -195,9 +220,13 @@ Alpine.data('overviewRefresh', () => ({
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     this.$root.querySelectorAll('[data-refresh]').forEach(region => {
       const next = page.querySelector(`[data-refresh="${region.dataset.refresh}"]`);
-      if (next) region.innerHTML = next.innerHTML;
+      if (!next) return;
+      const open = [...region.querySelectorAll('details')].map(item => item.open);
+      region.innerHTML = next.innerHTML;
+      region.querySelectorAll('details').forEach((item, i) => { item.open = open[i] ?? item.open; });
     });
     createIcons({ icons });
+    formatTimes(this.$root);
   }
 }));
 
@@ -371,7 +400,7 @@ Alpine.data('backendRetest', crateId => ({
 }));
 
 window.Alpine = Alpine;
-document.addEventListener('alpine:initialized', () => createIcons({ icons }));
+document.addEventListener('alpine:initialized', () => { createIcons({ icons }); formatTimes(); colourDiff(); });
 Alpine.start();
 
 const inferredTitle = document.querySelector('main h1, main h2');
