@@ -19,6 +19,36 @@ class LocalModelDownloadTest {
   @TempDir Path cache;
 
   @Test
+  void usingAModelThatIsNotThereNeverDownloadsIt() throws Exception {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> {
+      requests.incrementAndGet();
+      exchange.sendResponseHeaders(404, -1);
+      exchange.close();
+    });
+    server.start();
+    try {
+      var config = mock(RuntimeProviderSettings.Embedding.class);
+      when(config.localModelId()).thenReturn("org/model");
+      when(config.localRevision()).thenReturn("main");
+      when(config.localCachePath()).thenReturn(cache);
+      when(config.localDownloadUrl()).thenReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/model");
+      var settings = mock(RuntimeProviderSettings.class);
+      when(settings.effectiveEmbedding()).thenReturn(config);
+      var provider = new LocalOnnxEmbeddingProvider(settings);
+
+      assertThat(provider.installed(config)).isFalse();
+      assertThat(provider.available()).isFalse();
+      assertThat(catchThrowable(() -> provider.embedQueries(java.util.List.of("question"))))
+          .hasMessageContaining("not downloaded");
+      assertThat(requests).hasValue(0);
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void followsRedirects() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/model", exchange -> {

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head('New crate')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('New crate')}"></header>
+<main class="ov">
+<div class="ov-wrap ov-page" th:with="choosable=${allowCustomStorage or allowCustomSearchBackend}"
+     th:attr="x-data=|crateWizard({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, globalTrust: ${globalTrustAll} })|">
+  <nav class="ov-crumbs" aria-label="Breadcrumb" th:unless="${onboardingCrateCreationRequired}"><a href="/crates">Crates</a><span aria-hidden="true">/</span><span>New crate</span></nav>
+  <div class="ov-phead">
+    <div><h1>Create a crate</h1><p th:if="${onboardingCrateCreationRequired}">Create your first crate to continue.</p><p th:unless="${onboardingCrateCreationRequired}">A few short steps. Nothing is created until you confirm at the end.</p></div>
+  </div>
+
+  <div class="ov-wiz">
+    <ol class="ov-wiz-steps" aria-label="Steps">
+      <li><button type="button" @click="go('type')" :disabled="!reached('type')" :class="stateOf('type')" :aria-current="step === 'type' &amp;&amp; 'step'"><b>Type</b><small x-text="kind === 'MEMORY' ? 'Agent Memory' : 'RAG'">RAG</small></button></li>
+      <li><button type="button" @click="go('name')" :disabled="!reached('name')" :class="stateOf('name')" :aria-current="step === 'name' &amp;&amp; 'step'"><b>Name</b><small x-text="name.trim() || 'What to call it'">What to call it</small></button></li>
+      <li th:if="${choosable}"><button type="button" @click="go('backends')" :disabled="!reached('backends')" :class="stateOf('backends')" :aria-current="step === 'backends' &amp;&amp; 'step'"><b>Storage and search</b><small x-text="storage.mode === 'S3' || search.mode === 'CUSTOM' ? 'Your own' : 'Installation defaults'">Installation defaults</small></button></li>
+      <li><button type="button" @click="go('review')" :disabled="!reached('review')" :class="stateOf('review')" :aria-current="step === 'review' &amp;&amp; 'step'"><b>Review</b><small>Check and create</small></button></li>
+    </ol>
+
+    <form class="ov-wiz-body" method="post" action="/crates" @submit.prevent="advance()" novalidate>
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <p class="alert-error" x-show="formError" x-cloak x-text="formError" role="alert"></p>
+
+      <section x-show="step === 'type'" aria-labelledby="step-type">
+        <h2 id="step-type" tabindex="-1">What will this crate hold?</h2>
+        <p class="ov-wiz-hint">This cannot be changed later.</p>
+        <fieldset class="ov-kinds"><legend class="sr-only">Crate type</legend>
+          <label><input type="radio" name="kind" value="DOCUMENT" x-model="kind" checked><span><i data-lucide="files" class="size-6"></i><b>RAG</b><small>You connect content and ContextCrate keeps it searchable: websites, Git repositories, S3 buckets and Nextcloud folders. Ask questions and get cited answers.</small></span></label>
+          <label><input type="radio" name="kind" value="MEMORY" x-model="kind"><span><i data-lucide="brain" class="size-6"></i><b>Agent Memory</b><small>An AI agent writes and recalls its own entries over MCP. There are no sources to connect and nothing is crawled.</small></span></label>
+        </fieldset>
+      </section>
+
+      <section x-show="step === 'name'" x-cloak aria-labelledby="step-name">
+        <h2 id="step-name" tabindex="-1">What should it be called?</h2>
+        <p class="ov-wiz-hint">You can change both later in the crate's settings.</p>
+        <div class="field">
+          <label class="field-label" for="crate-name">Name</label>
+          <input class="input" id="crate-name" name="name" x-model="name" @input="nameMissing = false" required maxlength="200" autocomplete="off" placeholder="Product documentation" :aria-invalid="nameMissing" aria-describedby="crate-name-error">
+          <p class="field-help text-bad-500" id="crate-name-error" x-show="nameMissing" x-cloak role="alert">Enter a name to continue.</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="crate-description">Description <span class="font-normal text-ink-500">(optional)</span></label>
+          <textarea class="input" id="crate-description" name="description" x-model="description" rows="3" maxlength="2000" placeholder="What is in it and who it is for"></textarea>
+        </div>
+      </section>
+
+      <section th:if="${choosable}" x-show="step === 'backends'" x-cloak aria-labelledby="step-backends">
+        <h2 id="step-backends" tabindex="-1">Where should its data live?</h2>
+        <p class="ov-wiz-hint">Leave the installation defaults unless this crate has to be kept somewhere else. You cannot change this later.</p>
+        <th:block th:replace="~{backend-fields :: fields}"></th:block>
+      </section>
+
+      <section x-show="step === 'review'" x-cloak aria-labelledby="step-review">
+        <h2 id="step-review" tabindex="-1">Ready to create</h2>
+        <p class="ov-wiz-hint">Type, storage and search backend are fixed once the crate exists.</p>
+        <dl class="ov-review">
+          <div><dt>Type</dt><dd x-text="kind === 'MEMORY' ? 'Agent Memory' : 'RAG'">RAG</dd><button type="button" @click="go('type')">Change<span class="sr-only"> type</span></button></div>
+          <div><dt>Name</dt><dd x-text="name.trim()"></dd><button type="button" @click="go('name')">Change<span class="sr-only"> name</span></button></div>
+          <div x-show="description.trim()"><dt>Description</dt><dd x-text="description.trim()"></dd><button type="button" @click="go('name')">Change<span class="sr-only"> description</span></button></div>
+          <div><dt>Document storage</dt><dd><span x-show="storage.mode !== 'S3'">Installation default (<span th:text="${globalStorage}">storage</span>)</span><span x-show="storage.mode === 'S3'" x-cloak x-text="'Your own S3, bucket ' + storage.bucket"></span></dd><button th:if="${choosable}" type="button" @click="go('backends')">Change<span class="sr-only"> storage</span></button></div>
+          <div><dt>Search backend</dt><dd><span x-show="search.mode !== 'CUSTOM'">Installation default (<span th:text="${globalSearch}">search index</span>)</span><span x-show="search.mode === 'CUSTOM'" x-cloak x-text="backend.label + ' at ' + search.endpoint"></span></dd><button th:if="${choosable}" type="button" @click="go('backends')">Change<span class="sr-only"> search backend</span></button></div>
+          <div><dt>Owner</dt><dd th:text="${currentUser.email}"></dd></div>
+        </dl>
+        <p class="ov-wiz-after" x-text="kind === 'MEMORY' ? 'Next you will create an API key and connect your agent over MCP.' : 'Next you will add the first source on the crate overview.'"></p>
+      </section>
+
+      <p class="ov-wiz-why" id="wizard-why" x-show="blocker()" x-cloak x-text="blocker()" role="status"></p>
+      <div class="ov-wiz-foot">
+        <button type="button" class="ov-btn" x-show="step !== 'type'" x-cloak @click="back()">Back</button>
+        <a th:unless="${onboardingCrateCreationRequired}" class="ov-wiz-cancel" href="/crates">Cancel</a>
+        <button type="submit" class="ov-btn ov-btn-primary ml-auto" :disabled="creating || !!blocker()" aria-describedby="wizard-why"><span x-text="step === 'review' ? (creating ? 'Creating…' : 'Create crate') : 'Continue'">Continue</span></button>
+      </div>
+    </form>
+  </div>
+</div>
+</main>
+</div>
+</body></html>

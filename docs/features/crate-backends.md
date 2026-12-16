@@ -17,13 +17,13 @@ Both options are **off by default**. Turn them on in **Administration → Polici
 
 | Policy | Effect |
 |---|---|
-| Crates may use their own S3-compatible storage | The create dialog offers "Custom S3 storage" |
-| Crates may use their own search backend | The create dialog offers "Custom search backend" |
-| Users may ignore unsafe backends | The create dialog offers "Ignore TLS certificate errors" for a dedicated backend with an `https://` endpoint, e.g. one with a self-signed certificate |
+| Crates may use their own S3-compatible storage | The creation wizard offers "Custom S3 storage" |
+| Crates may use their own search backend | The creation wizard offers "Custom search backend" |
+| Users may ignore unsafe backends | The creation wizard offers "Ignore TLS certificate errors" for a dedicated backend with an `https://` endpoint, e.g. one with a self-signed certificate |
 
 The REST equivalent is `PUT /api/v1/admin/settings/backend-policy` with `{"allowCustomStorage": true, "allowCustomSearchBackend": true, "allowUnsafeBackends": false}`.
 Turning a policy off does not affect crates that already have a dedicated backend; it only takes the choice away for new crates.
-While a policy is off, the create dialog still shows the option, greyed out, with the installation's provider selected.
+While one of the two is off, the wizard shows its option greyed out, with the installation's provider selected. While both are off, the wizard has no storage step and only names the installation's providers on the review page.
 
 ### Certificates
 
@@ -35,7 +35,7 @@ A dedicated backend with a certificate the server does not trust (self-signed, p
 
 ## Choosing it (crate creators)
 
-The **Create a crate** dialog shows the choices only when the administrator allowed them. Both default to the installation's providers:
+The **Storage and search** step of the **Create a crate** wizard appears only when the administrator allowed at least one choice. Both default to the installation's providers:
 
 * **Document storage:** *Global storage provider* or *Custom S3 storage* (endpoint, region, bucket, access key, secret key, optional folder in the bucket, path-style addressing).
 * **Search backend:** *Global search backend* or *Custom search backend*, with a backend (OpenSearch, Elasticsearch, Qdrant, PostgreSQL with pgvector), its endpoint or JDBC URL, credentials and an optional prefix.

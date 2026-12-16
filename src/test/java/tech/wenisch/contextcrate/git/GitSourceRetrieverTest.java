@@ -39,6 +39,7 @@ class GitSourceRetrieverTest {
     Files.writeString(repository.resolve("docs/guide.txt"), "Guide text", StandardCharsets.UTF_8);
     Files.writeString(repository.resolve("docs/ignored.md"), "# Ignore", StandardCharsets.UTF_8);
     Files.writeString(repository.resolve("image.bin"), "\0binary", StandardCharsets.UTF_8);
+    Files.writeString(repository.resolve("Tool.java"), "class Tool {}", StandardCharsets.UTF_8);
     String revision;
     try (Git git = Git.init().setDirectory(repository.toFile()).call()) {
       git.add().addFilepattern(".").call();
@@ -56,7 +57,8 @@ class GitSourceRetrieverTest {
     SourceConfiguration source = SourceConfiguration.git(repository.toUri().toString());
     IngestionConfiguration config = IngestionConfiguration.git(new IngestionConfiguration.Git(
         "", null, null, List.of("**"), List.of("docs/ignored.md"), 100, 1024,
-        CrawlConfiguration.Output.defaults(), false));
+        CrawlConfiguration.Output.defaults(), false))
+        .withExcludedTypes(List.of(tech.wenisch.contextcrate.domain.FileType.CODE));
 
     when(items.findById(rootId)).thenReturn(Optional.of(root));
     when(runs.findById(runId)).thenReturn(Optional.of(run));

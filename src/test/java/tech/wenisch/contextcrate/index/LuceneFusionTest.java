@@ -58,6 +58,8 @@ class LuceneFusionTest {
       assertThat(balanced.hits()).isNotEmpty().allSatisfy(h -> assertThat(h.score()).isBetween(0f, 1f));
       assertThat(balanced.hits().getFirst().lexicalScore()).isNotNull();
       assertThat(balanced.hits().getFirst().semanticScore()).isNotNull();
+      // Without a type filter the vector search has to find the same passages.
+      assertThat(index.search(new SearchIndex.SearchRequest(crateId, "on-call", 10, null, null, "semantic")).hits()).isNotEmpty();
     }
   }
 

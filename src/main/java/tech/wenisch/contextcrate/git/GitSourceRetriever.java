@@ -108,7 +108,8 @@ public class GitSourceRetriever {
         continue;
       String relative = checkout.relativize(file).toString().replace('\\', '/');
       if (relative.startsWith(".git/")
-          || !PathGlobs.included(relative, config.includePatterns(), config.excludePatterns()))
+          || !PathGlobs.included(relative, config.includePatterns(), config.excludePatterns())
+          || config.excludedTypes().contains(tech.wenisch.contextcrate.domain.FileType.of(relative)))
         continue;
       long size = Files.size(file);
       boolean image = imageSettings != null && tech.wenisch.contextcrate.service.chunking.ImageFilter.isImagePath(relative)

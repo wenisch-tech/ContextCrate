@@ -26,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 import tech.wenisch.contextcrate.domain.*;
 import tech.wenisch.contextcrate.index.SearchIndex;
 import tech.wenisch.contextcrate.repository.*;
+import tech.wenisch.contextcrate.service.IngestionConfigurationCodec;
 import tech.wenisch.contextcrate.service.IngestionService;
 import tech.wenisch.contextcrate.service.SourceService;
 
@@ -52,6 +53,7 @@ class ObjectStorageIntegrationTest {
   @Autowired AcquisitionRecordRepository acquisitions;
   @Autowired SourceItemRepository items;
   @Autowired SearchIndex index;
+  @Autowired IngestionConfigurationCodec codec;
 
   private static UUID sourceId;
 
@@ -168,6 +170,23 @@ class ObjectStorageIntegrationTest {
     } finally {
       deny = false;
     }
+  }
+
+  @Test
+  @Order(4)
+  void aSwitchedOffTypeIsNotReadAndWhatIsIndexedStays() throws Exception {
+    put("docs/later.md", "A later note.".getBytes(StandardCharsets.UTF_8));
+    put("docs/later.pdf", pdf("A later report"));
+    var configuration = ingestion.requireJob(CrateIds.LEGACY, sourceId, job("", ""));
+    UUID id = ingestion.create(CrateIds.LEGACY, sourceId, "No PDF " + UUID.randomUUID(),
+        codec.read(configuration.getConfigurationJson(), ConnectorType.S3)
+            .withExcludedTypes(List.of(FileType.PDF))).getId();
+
+    var run = ingestion.start(CrateIds.LEGACY, sourceId, id);
+    await(() -> runs.findById(run.getId()).orElseThrow().getStatus() != PipelineTypes.RunStatus.RUNNING, "run end");
+
+    assertThat(current()).contains("s3://bucket/docs/later.md", "s3://bucket/docs/reports/badger.pdf")
+        .doesNotContain("s3://bucket/docs/later.pdf");
   }
 
   private UUID job(String access, String secret) {

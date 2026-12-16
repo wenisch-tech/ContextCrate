@@ -40,7 +40,7 @@ public class FileIngestion {
 
   /** What the ingestion job selects. */
   public record Selection(List<String> includePatterns, List<String> excludePatterns, int maxFiles,
-      long maxFileBytes) {}
+      long maxFileBytes, List<FileType> excludedTypes) {}
 
   @FunctionalInterface
   public interface Download {
@@ -103,6 +103,7 @@ public class FileIngestion {
       String relative = file.relativePath();
       if (relative.isEmpty() || relative.endsWith("/")) continue; // folder markers
       if (!PathGlobs.included(relative, selection.includePatterns(), selection.excludePatterns())) continue;
+      if (selection.excludedTypes().contains(FileType.of(relative))) continue;
       // A cancelled run stops downloading.
       if (cancelled(run)) return;
       if (items.findByRunIdAndSourceUri(run.getId(), file.uri()).isPresent()) {

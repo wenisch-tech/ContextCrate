@@ -260,7 +260,7 @@ public class IngestionService {
       return IngestionConfiguration.git(new IngestionConfiguration.Git(replacement.ref(),
           replacement.username(), old.token(), replacement.includePatterns(),
           replacement.excludePatterns(), replacement.maxFiles(), replacement.maxFileBytes(),
-          replacement.output(), replacement.trustAllCertificates()));
+          replacement.output(), replacement.trustAllCertificates(), replacement.excludedTypes()));
     }
     if (type == ConnectorType.S3 && existing.objectStorage() != null && submitted != null
         && submitted.objectStorage() != null && submitted.objectStorage().secretKey() == null

@@ -29,18 +29,34 @@ public class LocalOnnxEmbeddingProvider implements EmbeddingProvider {
   @Override public boolean available() { try { initialize(); return true; } catch (Exception e) { return false; } }
   @Override public List<float[]> embedDocuments(List<String> texts) throws Exception { return embed(texts, descriptor().documentPrefix()); }
   @Override public List<float[]> embedQueries(List<String> texts) throws Exception { return embed(texts, descriptor().queryPrefix()); }
-  /** Downloads/validates the selected local bundle without embedding content. */
-  public void downloadModel() throws Exception { initialize(); }
+  /**
+   * Downloads (if needed) and validates the selected local bundle without embedding content. This is the only place that
+   * fetches anything: it runs when a crate owner confirms it, never as a side effect of using the model.
+   */
+  public void downloadModel() throws Exception {
+    // Its own lock, so that searching and health checks are not held up while the files arrive.
+    synchronized (downloadLock) { ensureBundle(modelRoot(settings.effectiveEmbedding())); }
+    initialize();
+  }
+  private final Object downloadLock = new Object();
+
+  /** Whether the files of this configuration are present, so that the model can be used without a download. */
+  public boolean installed(RuntimeProviderSettings.Embedding config) { return complete(modelRoot(config)); }
+  private static boolean complete(Path root) {
+    return Files.isRegularFile(root.resolve("tokenizer.json"))
+        && (Files.isRegularFile(root.resolve("onnx/model_quantized.onnx")) || Files.isRegularFile(root.resolve("onnx/model.onnx")));
+  }
 
   private synchronized void initialize() throws Exception {
     var config=settings.effectiveEmbedding(); Path root = modelRoot(config);
     if (session != null && root.equals(loadedRoot)) return;
+    if (!complete(root))
+      throw new IllegalStateException(config.localModelPath() != null
+          ? "Local embedding bundle must contain tokenizer.json and onnx/model_quantized.onnx (or onnx/model.onnx): " + root
+          : "The local embedding model is not downloaded yet. An owner can download it under crate Settings, Embeddings.");
     if (session != null) { session.close(); session = null; }
-    ensureBundle(root);
     Path model = root.resolve("onnx/model_quantized.onnx");
     if (!Files.isRegularFile(model)) model = root.resolve("onnx/model.onnx");
-    if (!Files.isRegularFile(model) || !Files.isRegularFile(root.resolve("tokenizer.json")))
-      throw new IllegalStateException("Local embedding bundle must contain tokenizer.json and onnx/model_quantized.onnx (or onnx/model.onnx): " + root);
     tokenizer = HuggingFaceTokenizer.newInstance(root.resolve("tokenizer.json"));
     environment = OrtEnvironment.getEnvironment();
     session = environment.createSession(model.toString(), new OrtSession.SessionOptions());
@@ -50,7 +66,7 @@ public class LocalOnnxEmbeddingProvider implements EmbeddingProvider {
   private Path modelRoot(RuntimeProviderSettings.Embedding config) { return config.localModelPath() != null ? config.localModelPath().toAbsolutePath().normalize() : config.localCachePath().resolve(config.localModelId().replace('/', '_')).resolve(config.localRevision()).toAbsolutePath().normalize(); }
   private void ensureBundle(Path root) throws Exception {
     var config=settings.effectiveEmbedding();
-    if (Files.isRegularFile(root.resolve("tokenizer.json")) && (Files.isRegularFile(root.resolve("onnx/model_quantized.onnx")) || Files.isRegularFile(root.resolve("onnx/model.onnx")))) return;
+    if (complete(root)) return;
     if (config.localModelPath() != null) return;
     Files.createDirectories(root.resolve("onnx"));
     // Model hosts such as Hugging Face answer with a redirect to the file itself.

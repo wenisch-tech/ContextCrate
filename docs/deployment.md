@@ -28,7 +28,7 @@ Provide connection settings through `env` and `secrets`. Queue-aware KEDA scalin
 
 ## Embedding model storage
 
-Persist `/app/data/models` so the default local model is downloaded only once. To run air-gapped, mount a compatible ONNX bundle at `/models` and set `CONTEXTCRATE_EMBEDDINGS_LOCAL_MODEL_PATH=/models`. Helm exposes the same choice through `embeddings.local.modelPathMount`. See [Embeddings](embeddings.md) for endpoint and rebuild configuration.
+The local model is only downloaded when a crate owner asks for it under Settings → Embeddings; persist `/app/data/models` so that is needed only once. To run air-gapped, mount a compatible ONNX bundle at `/models` and set `CONTEXTCRATE_EMBEDDINGS_LOCAL_MODEL_PATH=/models`. Helm exposes the same choice through `embeddings.local.modelPathMount`. See [Embeddings](embeddings.md) for endpoint and rebuild configuration.
 
 ## Reranking model storage
 

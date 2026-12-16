@@ -55,7 +55,7 @@ public class ObjectStorageRetriever {
         files.removeVanished(run, listed.stream().map(FileIngestion.RemoteFile::uri)
             .collect(java.util.stream.Collectors.toSet()));
         files.ingest(run, listed, new FileIngestion.Selection(config.includePatterns(),
-                config.excludePatterns(), config.maxFiles(), config.maxFileBytes()),
+                config.excludePatterns(), config.maxFiles(), config.maxFileBytes(), config.excludedTypes()),
             file -> client.getObject(b -> b.bucket(source.bucket()).key(file.locator())),
             ObjectStorageRetriever::explain);
       }

@@ -2,12 +2,14 @@ import Alpine from 'alpinejs';
 import { knowledgeGraph } from './knowledge-graph.js';
 import { createIcons, X, Menu, LayoutDashboard, Network, Files, ScanSearch, Activity,
   Settings2, KeyRound, Boxes, Shield, ArrowLeftRight, UserRound, LockKeyhole, Braces,
-  LogOut, Plus, Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints, ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause, Globe, GitBranch, Database, Cloud, Brain } from 'lucide';
+  LogOut, Plus, Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints, ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause, Globe, GitBranch, Database, Cloud, Brain,
+  FileText, FileType, FileSpreadsheet, Presentation, Hash, LetterText, FileCode, Image, File, Repeat, CalendarDays, SlidersHorizontal } from 'lucide';
 
 const icons = { Globe, GitBranch, Database, Cloud, Brain, X, Menu, LayoutDashboard, Network, Files, ScanSearch, Activity, Settings2,
   KeyRound, Boxes, Shield, ArrowLeftRight, UserRound, LockKeyhole, Braces, LogOut, Plus,
   Search, ArrowLeft, ArrowRight, Sun, Moon, Bug, BookOpen, UsersRound, MessageSquare, Gauge, Waypoints,
-  ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause };
+  ZoomIn, ZoomOut, Maximize2, RefreshCw, Play, Pause,
+  FileText, FileType, FileSpreadsheet, Presentation, Hash, LetterText, FileCode, Image, File, Repeat, CalendarDays, SlidersHorizontal };
 
 // lucide 1.x ships no brand icons; this is the GitHub mark it provided up to 0.x.
 const Github = [
@@ -49,38 +51,93 @@ Alpine.store('theme', {
 
 Alpine.data('knowledgeGraph', knowledgeGraph);
 
-Alpine.data('wizard', (steps = 5, initial = 1) => ({
-  step: Math.min(Math.max(Number(initial) || 1, 1), steps),
-  steps,
-  authMethod: 'NONE',
-  jobMode: 'SCHEDULED',
-  next() {
-    const panel = this.$root.querySelector(`[data-step="${this.step}"]`);
-    const invalid = panel?.querySelector(':invalid') || [...this.$root.querySelectorAll(':invalid')].find(field => field.offsetParent !== null);
-    if (invalid) { invalid.reportValidity(); return; }
-    this.step = Math.min(this.steps, this.step + 1);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+// Ingestion job: one step at a time, with a summary before saving. The fields are ordinary form fields.
+const SCHEDULES = { '0 * * * *': 'Every hour', '0 7 * * *': 'Every day at 07:00', '0 7 * * 1': 'Mondays at 07:00' };
+Alpine.data('jobWizard', () => ({
+  step: 'basics', furthest: 0, steps: [], edit: false, saving: false,
+  preset: '0 7 * * *', cron: '0 7 * * *', auth: 'NONE', semantic: false, method: 'percentile', robots: true,
+  bytes: {}, typesOn: 0, typesAll: 0, summary: [],
+  init() {
+    const data = this.$root.dataset;
+    this.edit = data.edit === 'true';
+    this.steps = data.files === 'true' ? ['basics', 'types', 'scope', 'schedule', 'processing', 'review']
+      : ['basics', 'scope', 'signin', 'schedule', 'processing', 'review'];
+    if (this.edit) this.furthest = this.steps.length - 1;
+    this.cron = data.cron;
+    this.preset = data.mode === 'MANUAL' ? 'manual' : (SCHEDULES[data.cron] ? data.cron : 'custom');
+    this.auth = data.auth; this.semantic = data.semantic === 'true'; this.method = data.method; this.robots = data.robots === 'true';
+    this.$nextTick(() => this.countTypes());
+    // The browser's Back button goes one step back instead of leaving the page and losing the input.
+    history.replaceState({ step: 'basics' }, '');
+    window.addEventListener('popstate', event => { if (this.steps.includes(event.state?.step)) this.show(event.state.step); });
   },
-  previous() { this.step = Math.max(1, this.step - 1); },
-  value(name) { const field = this.$root.elements?.namedItem(name); return field?.value || '—'; },
-  fieldStep(name) {
-    const groups = [
-      ['name','seedUrl','ref'],
-      ['allowedHost','includeUrlPatterns','excludeUrlPatterns','maxDepth','maxPages','allowSubdomains','discoverSitemaps','includePatterns','excludePatterns','maxFiles','maxFileBytes'],
-      ['userAgent','contact','perHostConcurrency','minimumDelayMillis','timeoutMillis','honorRobots','maxAttempts','initialBackoffMillis','maxBodyBytes','renderMode','deduplicateContent','trustAllCertificates','gitUsername','gitToken','s3AccessKey','s3SecretKey'],
-      ['authMethod','loginPageUrl','username','password','directLogin','usernameField','passwordField','submitSelector','successUrlPattern','successContentPattern','authServerUrl','realm','clientId','clientSecret'],
-      ['rawRetentionDays','chunkSize','chunkOverlap','logicalIndex','contentSelector','removeSelectors']
-    ];
-    const found = groups.findIndex(group => group.includes(name));
-    return found < 0 ? 1 : found + 1;
+  show(step) {
+    if (step === 'review') this.summary = this.summarise();
+    this.step = step;
+    this.furthest = Math.max(this.furthest, this.steps.indexOf(step));
+    this.$nextTick(() => { this.$root.querySelector(`#step-${step}`)?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); });
   },
-  submit(event) {
-    const invalid = event.target.querySelector(':invalid');
-    if (!invalid) return;
-    event.preventDefault();
-    const panel = invalid.closest('[data-step]');
-    this.step = panel ? Number(panel.dataset.step) : this.fieldStep(invalid.name);
-    this.$nextTick(() => invalid.reportValidity());
+  go(step) {
+    // Jumping ahead has to pass the same checks as Continue.
+    if (step === this.step || (this.steps.indexOf(step) > this.steps.indexOf(this.step) && !this.valid(this.step))) return;
+    history.pushState({ step }, ''); this.show(step);
+  },
+  back() { this.go(this.steps[Math.max(0, this.steps.indexOf(this.step) - 1)]); },
+  reached(step) { return this.steps.indexOf(step) <= this.furthest; },
+  stateOf(step) { return this.step === step ? 'is-now' : (this.steps.indexOf(step) < this.furthest ? 'is-done' : ''); },
+  // Whether the fields of a step are filled in correctly; the first that is not gets the browser's message.
+  valid(step) {
+    const invalid = [...this.$root.querySelectorAll(`[data-step="${step}"] :is(input, select, textarea)`)].find(field => !field.checkValidity());
+    if (!invalid) return true;
+    const show = () => this.$nextTick(() => { const more = invalid.closest('details'); if (more) more.open = true; invalid.reportValidity(); });
+    if (step !== this.step) { history.pushState({ step }, ''); this.show(step); this.$nextTick(show); } else show();
+    return false;
+  },
+  blocker() {
+    return this.typesAll && !this.typesOn && ['types', 'review'].includes(this.step) ? 'Switch on at least one file type.' : '';
+  },
+  advance() {
+    if (this.blocker() || !this.valid(this.step)) return;
+    if (this.step !== 'review') { this.go(this.steps[this.steps.indexOf(this.step) + 1]); return; }
+    this.save();
+  },
+  save() {
+    if (this.saving || !this.steps.every(step => this.valid(step))) return;
+    this.saving = true;
+    this.$root.querySelector('form').submit();
+  },
+  pick() { if (this.preset !== 'manual' && this.preset !== 'custom') this.cron = this.preset; },
+  types() { return [...this.$root.querySelectorAll('.ov-types input[type="checkbox"]:enabled')]; },
+  countTypes() { const all = this.types(); this.typesAll = all.length; this.typesOn = all.filter(box => box.checked).length; },
+  setTypes(on) { this.types().forEach(box => { box.checked = on; }); this.countTypes(); },
+  size(value) {
+    const bytes = Number(value);
+    if (!(bytes > 0)) return 'Enter a number of bytes';
+    const unit = bytes >= 1048576 ? [1048576, 'MB'] : [1024, 'KB'];
+    return `About ${Math.round(bytes / unit[0] * 10) / 10} ${unit[1]}`;
+  },
+  summarise() {
+    const form = this.$root.querySelector('form');
+    const value = name => form.elements.namedItem(name)?.value?.trim() || '';
+    const rows = [{ label: 'Name', value: value('name'), step: 'basics' }];
+    const add = (label, text, step) => { if (text) rows.push({ label, value: text, step }); };
+    if (this.typesAll) {
+      add('Start', value('ref') && `Branch, tag or commit ${value('ref')}`, 'basics');
+      const off = this.types().filter(box => !box.checked).map(box => box.dataset.label);
+      add('File types', off.length ? `All supported except ${off.join(', ')}` : 'All supported types', 'types');
+      add('Paths', value('includePatterns') + (value('excludePatterns') ? `, skipping ${value('excludePatterns')}` : ''), 'scope');
+      add('Limits', `Up to ${value('maxFiles')} files. Largest file: ${this.size(value('maxFileBytes')).toLowerCase()}`, 'scope');
+    } else {
+      add('Start address', value('seedUrl'), 'basics');
+      add('Hosts', value('allowedHost') || 'The host of the start address', 'basics');
+      add('Reach', `${value('maxDepth')} links deep, up to ${value('maxPages')} pages`, 'scope');
+      add('Only', value('includeUrlPatterns'), 'scope');
+      add('Skipped', value('excludeUrlPatterns'), 'scope');
+      add('Login', { NONE: 'None', FORM: 'Login form', OAUTH2: 'Keycloak / OAuth2' }[this.auth], 'signin');
+    }
+    add('Schedule', this.preset === 'manual' ? 'Manual' : SCHEDULES[this.cron] || `Cron ${this.cron}`, 'schedule');
+    add('Chunks', `Up to ${value('chunkSize')} characters, ${value('chunkOverlap')} overlap${this.semantic ? ', cut where the topic changes' : ''}`, 'processing');
+    return rows;
   }
 }));
 
@@ -234,6 +291,60 @@ Alpine.data('providerFields', (embedding, reranking, strategy) => ({
   embedding, reranking, strategy
 }));
 
+// Local model download in the crate settings: nothing is fetched before the owner confirms, and it runs on the server.
+Alpine.data('modelDownload', () => ({
+  installed: false, running: false, confirming: false, question: '', message: '',
+  init() {
+    this.installed = this.$root.dataset.installed === 'true';
+    this.poll();
+  },
+  field(name) { return document.getElementById(`${this.$root.dataset.fields}-${name}`); },
+  status() {
+    if (this.message) return this.message;
+    if (this.running) return 'Downloading in the background. You can leave this page.';
+    if (this.installed) return 'The model is on this server.';
+    return 'Not downloaded. Until it is, search and chat match words only. Nothing is fetched unless you confirm it.';
+  },
+  ask() {
+    this.message = '';
+    if (document.querySelector(this.$root.dataset.provider).value !== 'local') { this.message = 'Select the local provider first.'; return; }
+    const changed = ['model-id', 'revision', 'download-url', 'cache-path', 'model-path'].some(name => this.field(name) && this.field(name).value !== this.field(name).defaultValue);
+    // A model that is already here, or an offline bundle, needs no network and no question.
+    if ((this.installed && !changed) || this.field('model-path')?.value.trim()) { this.run(); return; }
+    const url = this.field('download-url')?.value.trim();
+    if (!url) { this.message = 'Enter a download URL, or an offline bundle path.'; return; }
+    this.question = `Download ${this.field('model-id').value.trim()} from ${url}? The server needs access to that address and stores the files in ${this.field('cache-path').value.trim()}. The provider settings on this page are saved first.`;
+    this.confirming = true;
+  },
+  async run() {
+    this.confirming = false; this.running = true; this.message = '';
+    try {
+      const form = this.$root.closest('form');
+      const saved = await fetch(this.$root.dataset.base, { method: 'POST', body: new FormData(form) });
+      if (!saved.ok) throw new Error('The provider settings could not be saved.');
+      const token = form.querySelector('input[name="_csrf"]');
+      const started = await fetch(this.$root.dataset.base + this.$root.dataset.path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(token ? { [token.name]: token.value } : {}) });
+      const result = await started.json();
+      if (!started.ok) throw new Error(result.error || 'The download could not be started.');
+      this.apply(result);
+    } catch (error) { this.running = false; this.message = error.message; }
+  },
+  async poll() {
+    try {
+      const response = await fetch(this.$root.dataset.base + this.$root.dataset.path, { headers: { Accept: 'application/json' } });
+      if (response.ok) this.apply(await response.json());
+    } catch { if (this.running) setTimeout(() => this.poll(), 5000); }
+  },
+  apply(result) {
+    this.installed = result.installed;
+    this.running = result.state === 'RUNNING';
+    if (this.running) { setTimeout(() => this.poll(), 2000); return; }
+    if (result.state === 'FAILED') this.message = result.message;
+    if (result.state === 'READY') this.message = this.$root.dataset.rebuild === 'true'
+      ? 'The model is ready. This crate’s index is being rebuilt so its documents can be searched by meaning.'
+      : 'The model is ready.';
+  }
+}));
 Alpine.data('asyncAction', () => ({
   busy: false, message: '', error: false,
   async post(url, form = null) {
@@ -249,7 +360,7 @@ Alpine.data('asyncAction', () => ({
 }));
 
 
-// "Create a crate" dialog: name and description, and, when the administrator allows it, a dedicated S3 storage
+// The crate form: name and description, and, when the administrator allows it, a dedicated S3 storage
 // and/or search backend with a connection test for each. Talks to the REST API with the session cookie.
 const SEARCH_BACKENDS = {
   opensearch: { label: 'OpenSearch', endpoint: 'https://opensearch.example.com:9200', hint: 'Base URL of the cluster.', auth: 'basic', prefixHint: 'Index names start with this prefix.' },
@@ -258,7 +369,7 @@ const SEARCH_BACKENDS = {
   pgvector: { label: 'PostgreSQL with pgvector', endpoint: 'jdbc:postgresql://db.example.com:5432/contextcrate', hint: 'JDBC URL of a database that has the pgvector extension.', auth: 'basic', prefixHint: 'Lowercase letters, digits and underscores, up to 20 characters.' }
 };
 
-// The form of the create dialog; the administrator's "Duplicate crate" dialog is the same form with another target.
+// Used by the creation wizard; the administrator's "Duplicate crate" dialog is the same form with another target.
 const crateForm = (config = {}) => ({
   allowStorage: !!config.allowStorage, allowSearch: !!config.allowSearch, allowUnsafe: !!config.allowUnsafe, globalTrust: !!config.globalTrust, searchBackends: SEARCH_BACKENDS,
   name: '', description: '', kind: 'DOCUMENT',
@@ -341,6 +452,51 @@ const crateForm = (config = {}) => ({
     } catch { this.formError = 'The server could not be reached. Check your connection and try again.'; }
     this.creating = false;
   }
+});
+// The guided creation page: the same form, one step at a time. The steps follow what the page rendered.
+Alpine.data('crateWizard', (config = {}) => {
+  const form = crateForm(config);
+  const create = form.create;
+  return Object.assign(form, {
+    step: 'type', furthest: 0, nameMissing: false,
+    steps: ['type', 'name', ...(config.allowStorage || config.allowSearch ? ['backends'] : []), 'review'],
+    init() {
+      // The browser's Back button goes one step back instead of leaving the page and losing the input.
+      history.replaceState({ step: 'type' }, '');
+      window.addEventListener('popstate', event => { if (this.steps.includes(event.state?.step)) this.show(event.state.step); });
+    },
+    show(step) {
+      this.step = step;
+      this.furthest = Math.max(this.furthest, this.steps.indexOf(step));
+      this.$nextTick(() => {
+        const target = step === 'name' ? this.$root.querySelector('#crate-name') : this.$root.querySelector(`#step-${step}`);
+        target?.focus({ preventScroll: true });
+        window.scrollTo({ top: 0 });
+      });
+    },
+    go(step) { if (step !== this.step) { history.pushState({ step }, ''); this.show(step); } },
+    back() { this.go(this.steps[Math.max(0, this.steps.indexOf(this.step) - 1)]); },
+    // Why the button is disabled, in words. A missing name is only said after someone tries to continue.
+    blocker() {
+      if (this.step !== 'backends' && this.step !== 'review') return '';
+      if (!this.name.trim()) return 'The crate still needs a name.';
+      if (this.storage.mode === 'S3' && !this.storageReady) return 'Enter bucket, access key and secret key, or use the installation storage.';
+      if (this.search.mode === 'CUSTOM' && !this.searchReady) return 'Complete the search backend, or use the installation default.';
+      if (this.search.mode === 'CUSTOM' && !this.prefixValid) return 'Correct the prefix to continue.';
+      return '';
+    },
+    // A later step is open only when everything before it is complete.
+    reached(step) { const index = this.steps.indexOf(step); return index <= this.furthest && (index <= 1 || !!this.name.trim()); },
+    stateOf(step) { return this.step === step ? 'is-now' : (this.steps.indexOf(step) < this.furthest ? 'is-done' : ''); },
+    async advance() {
+      if (this.step === 'name' && !this.name.trim()) { this.nameMissing = true; this.$root.querySelector('#crate-name').focus(); return; }
+      if (this.blocker()) return;
+      if (this.step !== 'review') { this.go(this.steps[this.steps.indexOf(this.step) + 1]); return; }
+      await create.call(this);
+      // A failed connection test is shown where it can be fixed.
+      if ((this.failure.storage || this.failure.searchBackend) && this.steps.includes('backends')) this.go('backends');
+    }
+  });
 });
 Alpine.data('createCrate', crateForm);
 
@@ -430,16 +586,14 @@ document.addEventListener('click', event => {
   }
 });
 document.addEventListener('click', event => {
-  if (event.target.classList.contains('modal') && event.target.dataset.onboardingRequired !== 'true') event.target.classList.remove('show');
+  if (event.target.classList.contains('modal')) event.target.classList.remove('show');
 });
 
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
-  document.querySelectorAll('.modal.show').forEach(modal => { if (modal.dataset.onboardingRequired !== 'true') modal.classList.remove('show'); });
+  document.querySelectorAll('.modal.show').forEach(modal => modal.classList.remove('show'));
 });
 
-const requiredOnboardingModal = document.querySelector('.modal[data-onboarding-required="true"]');
-if (requiredOnboardingModal) requiredOnboardingModal.classList.add('show');
 
 const loginNetworkCanvas = document.getElementById('login-network-canvas');
 if (loginNetworkCanvas) {

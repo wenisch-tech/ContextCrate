@@ -54,7 +54,7 @@ public class NextcloudRetriever {
           files.removeVanished(run, listed.stream().map(FileIngestion.RemoteFile::uri)
               .collect(java.util.stream.Collectors.toSet()));
           files.ingest(run, listed, new FileIngestion.Selection(config.includePatterns(),
-                  config.excludePatterns(), config.maxFiles(), config.maxFileBytes()),
+                  config.excludePatterns(), config.maxFiles(), config.maxFileBytes(), config.excludedTypes()),
               file -> client.open(file.locator()), NextcloudRetriever::explain);
         }
       }

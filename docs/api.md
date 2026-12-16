@@ -145,6 +145,7 @@ Attach any number of jobs at
       "ref": "main",
       "includePatterns": ["docs/**", "README.md"],
       "excludePatterns": ["docs/archive/**"],
+      "excludedTypes": ["CODE", "IMAGES"],
       "maxFiles": 10000,
       "maxFileBytes": 1048576,
       "output": {"chunkSize": 1000, "chunkOverlap": 200, "semantic": {"enabled": false, "method": "percentile", "value": 95, "minChars": 100}}
@@ -152,6 +153,10 @@ Attach any number of jobs at
   }
 }
 ```
+
+`excludedTypes` leaves whole kinds of files out of a Git, S3 or Nextcloud job: `PDF`, `WORD`, `EXCEL`,
+`POWERPOINT`, `MARKDOWN`, `TEXT`, `WEB`, `CODE`, `DATA`, `IMAGES` and `OTHER` (any other text file). The kind
+is taken from the file name. Without the field every supported file is read.
 
 Jobs default to `"mode": "MANUAL"`. To run automatically, set `"mode": "SCHEDULED"`
 and provide a five-field `cronExpression` (`minute hour day-of-month month weekday`), for example

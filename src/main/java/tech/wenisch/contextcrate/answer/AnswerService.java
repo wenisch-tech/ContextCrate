@@ -102,6 +102,8 @@ public class AnswerService {
     for(var m:history)if(m.content()==null||m.content().isBlank()||m.content().length()>8_000||!("user".equals(m.role())||"assistant".equals(m.role())))throw new IllegalArgumentException("history accepts non-empty user and assistant messages only");
     int limit=Math.min(request.maxSources()==null?policy.getSourceLimit():request.maxSources(),policy.getSourceLimit());if(limit<1)throw new IllegalArgumentException("maxSources must be positive");
     String mode=request.retrievalMode()==null||request.retrievalMode().isBlank()?policy.getRetrievalMode():request.retrievalMode();
+    // The crate's own "semantic" preference must not break answering while there is no embedding model.
+    if("semantic".equals(mode)&&(request.retrievalMode()==null||request.retrievalMode().isBlank())&&!embeddingsAvailable(request.crateId()))mode="lexical";
     var retrieved=retrieve(request,history,policy,limit,mode);var found=retrieved.results();String transformed=retrieved.applied().isEmpty()?"false":"true";
     List<Source> candidates=new ArrayList<>();Set<UUID> seen=new HashSet<>();
     for(var hit:found.hits()) { if(!seen.add(hit.id()))continue;var chunk=chunks.findByIdAndCrateId(hit.id(),request.crateId()).orElse(null);String content=chunk==null?hit.snippet():chunk.displayContent();candidates.add(new Source(candidates.size()+1,hit.id(),hit.documentId(),hit.runId(),hit.title(),hit.sourceUri(),hit.chunkOrdinal(),hit.snippet(),hit.score(),content));if(candidates.size()==limit)break; }

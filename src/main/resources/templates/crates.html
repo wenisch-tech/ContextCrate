@@ -1,98 +1,67 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Crates · ContextCrate</title>
-
-
-  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
-<body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header><main class="page">
-  <div class="page-header">
-    <div><p class="eyebrow">Workspace</p><h1 class="page-title">Your crates</h1>
-      <p class="page-copy">A crate is an isolated workspace for sources, documents, extraction rules, members and AI settings.</p></div>
-    <button th:if="${canCreateCrate or onboardingCrateCreationRequired}" class="btn-primary self-start" type="button" data-ui-toggle="modal" data-ui-target="#create-crate"><i data-lucide="plus" class="size-4"></i>New crate</button>
+<head><th:block th:replace="~{fragments :: head('Crates')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Your crates')}"></header>
+<main class="ov">
+<div class="ov-wrap ov-page" x-data="{filter: ''}">
+  <div class="ov-phead">
+    <div><h1>Your crates</h1><p>Each crate has its own sources, documents, members and AI settings. Nothing is shared between them.</p></div>
+    <a th:if="${(canCreateCrate or onboardingCrateCreationRequired) and !cards.empty}" class="ov-btn ov-btn-primary" href="/crates/new"><i data-lucide="plus" class="size-4"></i>New crate</a>
   </div>
 
-  <a th:if="${isAdmin}" class="panel admin-tile mb-6" href="/admin">
-    <span class="analytics-icon"><i data-lucide="shield" class="size-4"></i></span>
-    <span><strong class="block text-white">Administration</strong><span class="text-sm text-ink-500">Users, models, crate creation policy and system operations.</span></span>
-    <i data-lucide="arrow-right" class="ml-auto size-4 text-ink-500"></i>
-  </a>
+  <p th:if="${!canCreateCrate and !onboardingCrateCreationRequired and !cards.empty}" class="ov-note">Only administrators and entitled users can create crates here. Ask your administrator if you need one.</p>
 
-  <div th:if="${!canCreateCrate and !onboardingCrateCreationRequired}" class="alert-info mb-6">
-
-    <strong>Crate creation is restricted.</strong> Contact an administrator to request a crate or a creation entitlement.
+  <div th:if="${cards.empty}" class="ov-panel ov-blank">
+    <h2>No crates yet</h2>
+    <th:block th:if="${canCreateCrate or onboardingCrateCreationRequired}">
+      <p>A crate is where your content lives and what you ask questions against. Setting one up takes a name and a type.</p>
+      <a class="ov-btn ov-btn-primary" href="/crates/new"><i data-lucide="plus" class="size-4"></i>Create your first crate</a>
+    </th:block>
+    <p th:unless="${canCreateCrate or onboardingCrateCreationRequired}">You do not belong to a crate, and crate creation is restricted. Ask an administrator to add you to one or to let you create it.</p>
   </div>
 
-  <div th:if="${cards.empty}" class="panel"><p class="empty-state">You do not belong to a crate yet. Create your first crate or ask an administrator to add you.</p></div>
+  <div class="ov-search" th:if="${cards.size() > 6}">
+    <label class="sr-only" for="crate-filter">Find a crate</label>
+    <input id="crate-filter" class="input ov-grow" type="search" x-model="filter" placeholder="Find a crate by name or description">
+  </div>
 
-  <div class="crate-grid">
-    <div th:each="card:${cards}">
-      <div class="panel crate-card flex flex-col gap-4 p-5">
-        <div class="flex items-start justify-between gap-2">
-          <h2 class="min-w-0 truncate text-lg font-semibold text-white" th:text="${card.crate.name}"></h2>
-          <span th:if="${card.crate.kind.name() == 'MEMORY'}" class="badge text-bg-secondary">AGENT MEMORY</span>
-          <span th:if="${card.crate.status.name() != 'ACTIVE'}" class="badge" th:classappend="${card.crate.status.name() == 'PURGE_FAILED'} ? 'text-bg-danger' : (${card.crate.status.name() == 'ARCHIVED'} ? 'text-bg-secondary' : 'text-bg-warning')" th:text="${card.crate.status}"></span>
+  <ul class="ov-panel ov-crates" th:unless="${cards.empty}">
+    <li th:each="card:${cards}"
+        th:with="memory=${card.crate.kind.name() == 'MEMORY'}, status=${card.crate.status.name()}, unit=${card.crate.kind.name() == 'MEMORY' ? (card.documents == 1 ? 'entry' : 'entries') : (card.documents == 1 ? 'document' : 'documents')}"
+        th:attr="data-search=${#strings.toLowerCase(card.crate.name + ' ' + (card.crate.description ?: ''))}"
+        x-show="$el.dataset.search.includes(filter.trim().toLowerCase())">
+      <span class="ov-crate-icon" aria-hidden="true"><i th:if="${memory}" data-lucide="brain" class="size-5"></i><i th:unless="${memory}" data-lucide="files" class="size-5"></i></span>
+      <div class="ov-crate-main">
+        <h2><a th:href="@{/crates/{id}(id=${card.crate.id})}" th:text="${card.crate.name}"></a></h2>
+        <p th:if="${card.crate.description != null and !card.crate.description.isBlank()}" th:text="${card.crate.description}"></p>
+        <div class="ov-meta">
+          <span class="ov-pill" th:if="${status != 'ACTIVE'}" th:classappend="${status == 'PURGE_FAILED'} ? 'is-bad' : 'is-warn'" th:text="${status == 'ARCHIVED' ? 'Archived' : (status == 'PURGING' ? 'Being deleted' : 'Deletion failed')}"></span>
+          <span th:text="${memory ? 'Agent Memory' : 'RAG'}"></span>
+          <span th:if="${card.role != null}" th:text="|You are ${card.role.name() == 'OWNER' ? 'an owner' : (card.role.name() == 'EDITOR' ? 'an editor' : 'a viewer')}|"></span>
+          <span th:title="'Created ' + ${card.createdOn()}">Updated <th:block th:text="${card.updatedOn()}"></th:block></span>
         </div>
-        <p class="crate-card__description" th:text="${card.crate.description ?: 'No description yet.'}"></p>
-        <div class="crate-stats crate-stats--four">
-          <div class="crate-stat"><i data-lucide="network" class="crate-stat__icon"></i><strong th:text="${card.sources}"></strong><span>SOURCES</span></div>
-          <div class="crate-stat"><i data-lucide="files" class="crate-stat__icon"></i><strong th:text="${card.documents}"></strong><span>DOCUMENTS</span></div>
-          <div class="crate-stat"><i data-lucide="braces" class="crate-stat__icon"></i><strong th:text="${card.chunks}"></strong><span>CHUNKS</span></div>
-          <div class="crate-stat"><i data-lucide="users-round" class="crate-stat__icon"></i><strong th:text="${card.members}"></strong><span>MEMBERS</span></div>
-        </div>
-        <div class="crate-activity" th:attr="aria-label=|${card.ingestion.ingestedLastSevenDays} documents ingested in the last 7 days|" role="img"><div class="crate-activity__caption"><span>7-DAY INGESTION</span><strong th:text="|${card.ingestion.ingestedLastSevenDays} documents|">0 documents</strong></div><svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" th:classappend="${card.ingestion.hasActivity} ? ' active' : ''"><polyline th:attr="points=${card.ingestion.points}"></polyline></svg></div>
-        <div class="crate-card__footer mt-auto">
-          <span class="status-pill" th:if="${card.role != null}" th:text="${card.role}"></span>
-          <span th:unless="${card.role != null}" class="status-pill">NO MEMBERSHIP</span>
-          <span th:title="'Created ' + ${card.createdOn()}">Updated <span th:text="${card.updatedOn()}"></span></span>
-        </div>
-        <a class="stretched-link" th:href="@{/crates/{id}(id=${card.crate.id})}" th:aria-label="'Open ' + ${card.crate.name}"></a>
       </div>
-    </div>
-  </div>
-
-  <div th:if="${canCreateCrate or onboardingCrateCreationRequired}" class="modal fade" id="create-crate" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="create-crate-title" th:attr="data-onboarding-required=${onboardingCrateCreationRequired}">
-    <div class="modal-dialog modal-dialog-centered" :class="hasChoices &amp;&amp; 'modal-dialog--wide'" th:attr="x-data=|createCrate({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, globalTrust: ${globalTrustAll} })|">
-      <form class="modal-content panel dialog" method="post" action="/crates" @submit.prevent="create()" novalidate>
-        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <div class="dialog-header">
-          <div>
-            <h2 class="dialog-title" id="create-crate-title">Create a crate</h2>
-            <p class="dialog-copy" th:if="${onboardingCrateCreationRequired}">Create your first crate to continue.</p>
-            <p class="dialog-copy" th:unless="${onboardingCrateCreationRequired}">A crate keeps its own sources, documents, members and settings.</p>
-          </div>
-          <button th:unless="${onboardingCrateCreationRequired}" type="button" class="btn-ghost btn-sm" data-ui-dismiss="modal" aria-label="Close"><i data-lucide="x" class="size-4"></i></button>
-        </div>
-
-        <div class="dialog-body">
-          <p class="alert-error" x-show="formError" x-cloak x-text="formError" role="alert"></p>
-
-          <div class="dialog-grid">
-            <div class="field span-2">
-              <label class="field-label" for="crate-name">Name</label>
-              <input class="input" id="crate-name" name="name" x-model="name" required maxlength="200" autocomplete="off" data-autofocus>
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="crate-description">Description <span class="font-normal text-ink-500">(optional)</span></label>
-              <textarea class="input" id="crate-description" name="description" x-model="description" rows="2" maxlength="2000"></textarea>
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="crate-kind">Type</label>
-              <select class="input" id="crate-kind" name="kind" x-model="kind">
-                <option value="DOCUMENT">Documents: crawl websites and Git repositories</option>
-                <option value="MEMORY">Agent memory: entries an AI agent stores over MCP</option>
-              </select>
-            </div>
-          </div>
-
-          <th:block th:replace="~{backend-fields :: fields}"></th:block>
-        </div>
-
-        <div class="dialog-footer">
-          <button th:unless="${onboardingCrateCreationRequired}" type="button" class="btn-secondary" data-ui-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn-primary" :disabled="!canCreate"><span x-text="creating ? 'Creating…' : 'Create crate'">Create crate</span></button>
-        </div>
-      </form>
-    </div>
-  </div>
-</main></body></html>
+      <div class="ov-crate-facts">
+        <th:block th:if="${card.documents > 0}">
+          <strong th:text="|${card.documents} ${unit}|"></strong>
+          <span><th:block th:if="${!memory}" th:text="|${card.sources} ${card.sources == 1 ? 'source' : 'sources'} · |"></th:block><th:block th:text="|${card.chunks} ${card.chunks == 1 ? 'chunk' : 'chunks'}|"></th:block></span>
+        </th:block>
+        <th:block th:if="${card.documents == 0}">
+          <strong class="ov-next" th:text="${memory ? 'No entries yet' : (card.sources == 0 ? 'Needs a source' : 'Nothing indexed yet')}"></strong>
+          <span th:text="${memory ? 'Connect your agent over MCP' : (card.sources == 0 ? 'Add a website, repository, bucket or folder' : 'Run an ingestion job')}"></span>
+        </th:block>
+        <span th:text="|${card.members} ${card.members == 1 ? 'member' : 'members'}|"></span>
+      </div>
+      <div class="ov-crate-activity" th:if="${card.ingestion.hasActivity}" role="img" th:attr="aria-label=|${card.ingestion.ingestedLastSevenDays} added in the last 7 days|">
+        <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline th:attr="points=${card.ingestion.points}"></polyline></svg>
+        <span th:text="|${card.ingestion.ingestedLastSevenDays} added in 7 days|"></span>
+      </div>
+      <div class="ov-crate-activity" th:unless="${card.ingestion.hasActivity}"><span>Nothing added in 7 days</span></div>
+    </li>
+  </ul>
+</div>
+</main>
+</div>
+</body></html>

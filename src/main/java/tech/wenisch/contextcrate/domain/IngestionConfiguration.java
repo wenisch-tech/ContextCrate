@@ -33,7 +33,22 @@ public record IngestionConfiguration(
     if (objectStorage != null) return IngestionConfiguration.s3(objectStorage.withKeys(null, null));
     return new IngestionConfiguration(null, git == null ? null : new Git(git.ref(), git.username(),
         null, git.includePatterns(), git.excludePatterns(), git.maxFiles(), git.maxFileBytes(),
-        git.output(), git.trustAllCertificates()), null, null);
+        git.output(), git.trustAllCertificates(), git.excludedTypes()), null, null);
+  }
+
+  /** The same configuration leaving these file types out. A website job has no files to choose from. */
+  public IngestionConfiguration withExcludedTypes(List<FileType> types) {
+    if (git != null)
+      return git(new Git(git.ref(), git.username(), git.token(), git.includePatterns(), git.excludePatterns(),
+          git.maxFiles(), git.maxFileBytes(), git.output(), git.trustAllCertificates(), types));
+    if (objectStorage != null)
+      return s3(new ObjectStorage(objectStorage.accessKey(), objectStorage.secretKey(), objectStorage.includePatterns(),
+          objectStorage.excludePatterns(), objectStorage.maxFiles(), objectStorage.maxFileBytes(), objectStorage.output(),
+          objectStorage.trustAllCertificates(), types));
+    if (nextcloud != null)
+      return nextcloud(new Nextcloud(nextcloud.includePatterns(), nextcloud.excludePatterns(), nextcloud.maxFiles(),
+          nextcloud.maxFileBytes(), nextcloud.output(), types));
+    return this;
   }
 
   public record Git(
@@ -45,8 +60,16 @@ public record IngestionConfiguration(
       @Min(1) @Max(100_000) int maxFiles,
       @Min(1) long maxFileBytes,
       @Valid CrawlConfiguration.Output output,
-      boolean trustAllCertificates) {
+      boolean trustAllCertificates,
+      List<FileType> excludedTypes) {
+    public Git(String ref, String username, String token, List<String> includePatterns, List<String> excludePatterns,
+        int maxFiles, long maxFileBytes, CrawlConfiguration.Output output, boolean trustAllCertificates) {
+      this(ref, username, token, includePatterns, excludePatterns, maxFiles, maxFileBytes, output,
+          trustAllCertificates, null);
+    }
+
     public Git {
+      excludedTypes = excludedTypes == null ? List.of() : List.copyOf(excludedTypes);
       ref = ref == null ? "" : ref.trim();
       includePatterns = includePatterns == null || includePatterns.isEmpty()
           ? List.of("**") : List.copyOf(includePatterns);
@@ -71,8 +94,16 @@ public record IngestionConfiguration(
       @Min(1) @Max(100_000) int maxFiles,
       @Min(1) long maxFileBytes,
       @Valid CrawlConfiguration.Output output,
-      boolean trustAllCertificates) {
+      boolean trustAllCertificates,
+      List<FileType> excludedTypes) {
+    public ObjectStorage(String accessKey, String secretKey, List<String> includePatterns, List<String> excludePatterns,
+        int maxFiles, long maxFileBytes, CrawlConfiguration.Output output, boolean trustAllCertificates) {
+      this(accessKey, secretKey, includePatterns, excludePatterns, maxFiles, maxFileBytes, output,
+          trustAllCertificates, null);
+    }
+
     public ObjectStorage {
+      excludedTypes = excludedTypes == null ? List.of() : List.copyOf(excludedTypes);
       accessKey = accessKey == null || accessKey.isBlank() ? null : accessKey.strip();
       secretKey = secretKey == null || secretKey.isBlank() ? null : secretKey.strip();
       includePatterns = includePatterns == null || includePatterns.isEmpty()
@@ -85,7 +116,7 @@ public record IngestionConfiguration(
 
     public ObjectStorage withKeys(String access, String secret) {
       return new ObjectStorage(access, secret, includePatterns, excludePatterns, maxFiles,
-          maxFileBytes, output, trustAllCertificates);
+          maxFileBytes, output, trustAllCertificates, excludedTypes);
     }
   }
 
@@ -94,8 +125,15 @@ public record IngestionConfiguration(
       List<String> excludePatterns,
       @Min(1) @Max(100_000) int maxFiles,
       @Min(1) long maxFileBytes,
-      @Valid CrawlConfiguration.Output output) {
+      @Valid CrawlConfiguration.Output output,
+      List<FileType> excludedTypes) {
+    public Nextcloud(List<String> includePatterns, List<String> excludePatterns, int maxFiles, long maxFileBytes,
+        CrawlConfiguration.Output output) {
+      this(includePatterns, excludePatterns, maxFiles, maxFileBytes, output, null);
+    }
+
     public Nextcloud {
+      excludedTypes = excludedTypes == null ? List.of() : List.copyOf(excludedTypes);
       includePatterns = includePatterns == null || includePatterns.isEmpty()
           ? List.of("**") : List.copyOf(includePatterns);
       excludePatterns = excludePatterns == null ? List.of() : List.copyOf(excludePatterns);

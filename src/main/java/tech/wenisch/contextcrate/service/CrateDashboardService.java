@@ -233,6 +233,13 @@ public class CrateDashboardService {
     return groups;
   }
 
+  private tech.wenisch.contextcrate.embedding.LocalOnnxEmbeddingProvider localEmbeddings;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setLocalEmbeddings(tech.wenisch.contextcrate.embedding.LocalOnnxEmbeddingProvider value) {
+    this.localEmbeddings = value;
+  }
+
   private List<Fact> models(UUID crateId) {
     try {
       var answer = providers.effectiveAnswer(crateId);
@@ -240,6 +247,9 @@ public class CrateDashboardService {
       String answerModel = answer.enabled() ? providers.publicAnswerModel(crateId) : null;
       String embeddingModel = !embedding.enabled() ? null
           : "local".equals(embedding.provider()) ? embedding.localModelId() : embedding.openaiModel();
+      if (embedding.enabled() && "local".equals(embedding.provider()) && localEmbeddings != null
+          && !localEmbeddings.installed(embedding))
+        embeddingModel += " (not downloaded)";
       return List.of(new Fact("Answer model", blank(answerModel) ? "Not configured" : answerModel),
           new Fact("Embeddings", blank(embeddingModel) ? "Off" : embeddingModel));
     } catch (RuntimeException exception) {

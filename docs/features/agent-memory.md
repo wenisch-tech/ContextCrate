@@ -6,7 +6,7 @@ the memory.
 
 ## Create a memory crate
 
-In the UI choose **New crate** and set **Type** to *Agent memory*, or use the API:
+In the UI choose **New crate** and pick *Agent Memory* in the first step, or use the API:
 
 ```bash
 curl -X POST https://contextcrate.example.com/api/v1/crates \

@@ -104,7 +104,16 @@ public class RoutingSearchIndex implements SearchIndex, DisposableBean {
   @Override public void initialize(UUID crateId) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).initialize(crateId); } }
   @Override public void upsert(NormalizedDocument document, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException { delegate(document.getCrateId()).upsert(document, chunks); }
   @Override public void upsertGeneration(UUID crateId, int generation, NormalizedDocument document, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException { delegate(crateId).upsertGeneration(crateId, generation, document, chunks); }
-  @Override public SearchResults search(SearchRequest request) throws IOException, InterruptedException { return delegate(request.crateId()).search(request); }
+  @Override public SearchResults search(SearchRequest request) throws IOException, InterruptedException { return delegate(request.crateId()).search(withoutVectorsIfUnavailable(request)); }
+
+  /** Without an embedding model (none downloaded, or switched off) a mixed search matches words only instead of failing. */
+  private SearchRequest withoutVectorsIfUnavailable(SearchRequest r) {
+    if (!"hybrid".equals(r.mode()) && !"fusion".equals(r.mode())) return r;
+    try (var ignored = CrateContext.use(r.crateId())) {
+      if (embeddings.available()) return r;
+    }
+    return new SearchRequest(r.crateId(), r.query(), r.limit(), r.runId(), r.kind(), "lexical", r.vectorQuery(), r.vectorWeight(), r.chunkIds());
+  }
   @Override public void delete(UUID crateId, UUID documentId) throws IOException, InterruptedException { delegate(crateId).delete(crateId, documentId); }
   @Override public void commit(UUID crateId) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).commit(crateId); } }
   @Override public void commitGeneration(UUID crateId, int generation) throws IOException, InterruptedException { try (var ignored = CrateContext.use(crateId)) { delegate(crateId).commitGeneration(crateId, generation); } }

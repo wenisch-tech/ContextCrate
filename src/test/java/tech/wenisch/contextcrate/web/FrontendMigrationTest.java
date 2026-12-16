@@ -19,10 +19,10 @@ class FrontendMigrationTest {
   @Test
   void largeConfigurationFormsExposeConfigurationControls() throws IOException {
     assertThat(Files.readString(Path.of("src/main/resources/templates/ingestion-job-form.html")))
-        .contains("x-data=\"wizard(6)\"", "authMethod = $el.elements.authMethod?.value || 'NONE'",
-            "4 Authentication", "6 Review", "x-model=\"authMethod\"",
-            "authMethod === 'FORM'", "authMethod === 'OAUTH2'", "Ready to save", "Save ingestion job",
-            "fragments :: sidebar", "fragments :: overlay", "fragments :: topbar(${job == null ? 'Create ingestion job' : 'Edit ingestion job'})")
+        .contains("x-data=\"jobWizard\"", "x-model=\"auth\"", "auth === 'FORM'", "auth === 'OAUTH2'",
+            "name=\"authMethod\"", "name=\"includedTypes\"", "name=\"typesShown\"", "name=\"cronExpression\"",
+            "Ready to save", "Save ingestion job", "fragments :: sidebar", "fragments :: overlay",
+            "fragments :: topbar(${job == null ? 'New ingestion job' : 'Edit ingestion job'})")
         .doesNotContain("fragments :: nav");
     assertThat(Files.readString(Path.of("src/main/resources/templates/settings.html")))
         .contains("Save general settings", "Save retrieval settings", "Save provider settings",
@@ -69,22 +69,23 @@ class FrontendMigrationTest {
   }
 
   @Test
-  void crateOnboardingDialogIsServerMarkedAndOpenedByTheFrontend() throws IOException {
-    assertThat(Files.readString(Path.of("src/main/resources/templates/crates.html")))
-        .contains("onboardingCrateCreationRequired", "data-onboarding-required",
-            "Create your first crate to continue.");
+  void crateOnboardingLeadsIntoTheGuidedCreationPage() throws IOException {
+    assertThat(Files.readString(Path.of("src/main/resources/templates/crate-new.html")))
+        .contains("onboardingCrateCreationRequired", "Create your first crate to continue.",
+            "crateWizard(", "step === 'review'", "backend-fields :: fields");
+    assertThat(Files.readString(Path.of("src/main/java/tech/wenisch/contextcrate/web/HomeUiController.java")))
+        .contains("redirect:/crates/new");
     assertThat(Files.readString(Path.of("src/main/frontend/contextcrate.js")))
-        .contains("requiredOnboardingModal", "data-onboarding-required=\"true\"");
+        .contains("Alpine.data('crateWizard'");
   }
 
   @Test
-  void crateOverviewUsesSpacedCardsWithStatIcons() throws IOException {
+  void crateListNamesEachCratesContentAndNextStep() throws IOException {
     assertThat(Files.readString(Path.of("src/main/resources/templates/crates.html")))
-        .contains("crate-grid", "data-lucide=\"files\"", "data-lucide=\"network\"",
-            "data-lucide=\"users-round\"", "data-lucide=\"braces\"", "crate-activity",
-            "card.ingestion.points");
+        .contains("ov-crates", "card.documents", "card.sources", "card.chunks", "card.members",
+            "Needs a source", "No entries yet", "card.ingestion.points");
     assertThat(Files.readString(Path.of("src/main/frontend/contextcrate.css")))
-        .contains(".crate-grid", ".crate-stat__icon");
+        .contains(".ov-crates", ".ov-wiz");
   }
 
   @Test

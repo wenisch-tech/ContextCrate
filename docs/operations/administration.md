@@ -102,7 +102,7 @@ override an earlier one. See [System prompts](../features/system-prompts.md).
 ## Duplicating a crate
 
 **Administration → Crates → Duplicate** copies a crate's sources, ingestion jobs, extraction rules and settings (including tokens, passwords and API keys, server-side only)
-into a new, empty crate that you own, with a new name and backends chosen as in the create dialog. See [Crates](../crates.md#duplicating-a-crate).
+into a new, empty crate that you own, with a new name and backends chosen as in the creation wizard. See [Crates](../crates.md#duplicating-a-crate).
 
 ## Deleting a crate
 
@@ -115,7 +115,7 @@ shows `PURGE_FAILED` and **Retry deletion** starts it again.
 
 Under **Policies → Dedicated storage and search**, two switches (both **off** by default) decide whether crate creators may
 create a crate with its own S3-compatible storage and/or its own search backend (OpenSearch, Elasticsearch, Qdrant, pgvector)
-instead of the installation's providers. The choice is made in the **Create a crate** dialog, is tested before the crate is
+instead of the installation's providers. The choice is made in the **Create a crate** wizard, is tested before the crate is
 created, and is fixed afterwards. Endpoints in private networks are refused unless `contextcrate.crawler.allow-private-networks`
 is on. A third switch, **Users may ignore unsafe backends** (off by default), lets creators skip TLS certificate validation for their own backend, for example with a self-signed certificate. `contextcrate.tls.trust-all-certificates` covers these backends too. Turning a switch off does not affect existing crates. See
 [Dedicated storage and search per crate](../features/crate-backends.md).

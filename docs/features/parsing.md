@@ -198,6 +198,13 @@ the privacy implications are described on the [Images](images.md) page.
 Files with the extension `.txt`, and unknown text files, are split into paragraphs at blank lines.
 Paragraphs are then packed into chunks like any other prose.
 
+## Switching file types off
+
+Git, S3 and Nextcloud jobs have a **File types** step: PDF, Word, Excel, PowerPoint, Markdown, plain text,
+HTML, source code, data and config, images and other text files. Every supported type is on by default.
+A type that is switched off is not read on later runs; documents already indexed from it stay. Git jobs
+do not read PDF or Office files, and website jobs read web pages only.
+
 ## Choosing which Git files are imported
 
 By default **every text file** of the repository is imported. Control this per source in the

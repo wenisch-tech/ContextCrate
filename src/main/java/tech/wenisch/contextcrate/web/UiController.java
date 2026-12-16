@@ -24,6 +24,7 @@ import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
 import tech.wenisch.contextcrate.embedding.LocalOnnxEmbeddingProvider;
 import tech.wenisch.contextcrate.reranking.ConfigurableRerankingProvider;
+import tech.wenisch.contextcrate.service.ModelDownloadService.Kind;
 import tech.wenisch.contextcrate.domain.*;
 
 @Controller
@@ -45,6 +46,15 @@ public class UiController {
   private final RuntimeProviderSettings providerSettings;
   private final SharedModelService sharedModels;
   private final LocalOnnxEmbeddingProvider localEmbeddings;
+  private tech.wenisch.contextcrate.service.ModelDownloadService modelDownloads;
+  private tech.wenisch.contextcrate.reranking.LocalOnnxRerankingProvider localReranking;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setModelDownloads(tech.wenisch.contextcrate.service.ModelDownloadService downloads,
+      tech.wenisch.contextcrate.reranking.LocalOnnxRerankingProvider localReranking) {
+    this.modelDownloads = downloads;
+    this.localReranking = localReranking;
+  }
   private final ConfigurableRerankingProvider reranking;
   private final AcquisitionRecordRepository acquisitionRecords;
   private final SourceItemRepository sourceItems;
@@ -228,6 +238,7 @@ public class UiController {
     model.addAttribute("source", source);
     model.addAttribute("sourceConfig", sourceCodec.read(source.getConfigurationJson(),
         source.getConnectorType()));
+    model.addAttribute("imagesEnabled", ragSettings.current(crateId).isImageIndexingEnabled());
     return "ingestion-job-form";
   }
 
@@ -242,11 +253,14 @@ public class UiController {
     model.addAttribute("job", job);
     model.addAttribute("config", ingestionCodec.read(job.getConfigurationJson(),
         source.getConnectorType()));
+    model.addAttribute("imagesEnabled", ragSettings.current(crateId).isImageIndexingEnabled());
     return "ingestion-job-form";
   }
 
   @PostMapping("/sources/{sourceId}/ingestion-jobs")
   String createIngestionJob(@PathVariable UUID crateId, @PathVariable UUID sourceId,
+      @RequestParam(required = false) List<String> includedTypes,
+      @RequestParam(defaultValue = "false") boolean typesShown,
       @RequestParam String name, @RequestParam(defaultValue = "") String seedUrl,
       @RequestParam(defaultValue = "") String allowedHost,
       @RequestParam(defaultValue = "") String ref,
@@ -314,13 +328,15 @@ public class UiController {
         deduplicateContent, renderMode, trustAllCertificates, rawRetentionDays, contentSelector,
         removeSelectors, logicalIndex, authMethod, loginPageUrl, username, password, usernameField,
         passwordField, submitSelector, successUrlPattern, successContentPattern, directLogin,
-        authServerUrl, clientId, clientSecret, realm), mode, cronExpression);
+        authServerUrl, clientId, clientSecret, realm).withExcludedTypes(excludedTypes(typesShown, includedTypes)), mode, cronExpression);
     return "redirect:/crates/" + crateId + "/sources/" + sourceId;
   }
 
   @PostMapping("/sources/{sourceId}/ingestion-jobs/{jobId}/update")
   String updateIngestionJob(@PathVariable UUID crateId, @PathVariable UUID sourceId,
-      @PathVariable UUID jobId, @RequestParam String name,
+      @PathVariable UUID jobId, @RequestParam(required = false) List<String> includedTypes,
+      @RequestParam(defaultValue = "false") boolean typesShown,
+      @RequestParam String name,
       @RequestParam(defaultValue = "") String seedUrl,
       @RequestParam(defaultValue = "") String allowedHost,
       @RequestParam(defaultValue = "") String ref,
@@ -390,7 +406,7 @@ public class UiController {
             trustAllCertificates, rawRetentionDays, contentSelector, removeSelectors, logicalIndex,
             authMethod, loginPageUrl, username, password, usernameField, passwordField,
             submitSelector, successUrlPattern, successContentPattern, directLogin, authServerUrl,
-            clientId, clientSecret, realm),
+            clientId, clientSecret, realm).withExcludedTypes(excludedTypes(typesShown, includedTypes)),
         job.isEnabled(), mode, cronExpression);
     return "redirect:/crates/" + crateId + "/sources/" + sourceId;
   }
@@ -522,6 +538,13 @@ public class UiController {
         new CrawlConfiguration.Scope(seedUrl, new java.util.LinkedHashSet<>(csv(allowedHost)),
             csv(includeUrlPatterns), csv(excludeUrlPatterns), maxDepth, maxPages,
             allowSubdomains, discoverSitemaps), politeness, reliability, output, login));
+  }
+
+  /** The form sends the types that are on; a request without the choice leaves nothing out. */
+  private static List<FileType> excludedTypes(boolean shown, List<String> included) {
+    if (!shown) return List.of();
+    return Arrays.stream(FileType.values())
+        .filter(type -> included == null || !included.contains(type.name())).toList();
   }
 
   private static List<String> csv(String value) {
@@ -746,6 +769,8 @@ public class UiController {
     model.addAttribute("embeddingProvider", providerSettings.displayEmbedding(crateId));
     model.addAttribute("rerankingProvider", providerSettings.displayReranking(crateId));
     model.addAttribute("answerProvider", providerSettings.displayAnswer(crateId));
+    model.addAttribute("embeddingInstalled", localEmbeddings.installed(providerSettings.effectiveEmbedding(crateId)));
+    model.addAttribute("rerankingInstalled", localReranking.installed(providerSettings.effectiveReranking(crateId)));
     return "settings";
   }
 
@@ -901,22 +926,50 @@ public class UiController {
     return "redirect:/crates/"+crateId+"/settings?providersSaved";
   }
 
+  /** The only route that fetches a model: an owner confirmed it. The download runs in the background. */
   @PostMapping("/settings/providers/local/download")
   @ResponseBody
-  java.util.Map<String, String> downloadLocalModel(@PathVariable UUID crateId) throws Exception {
+  ModelDownload downloadLocalModel(@PathVariable UUID crateId) {
     access.requireMutable(crateId,CrateMember.Role.OWNER);
     if (!"local".equals(providerSettings.effectiveEmbedding(crateId).provider()))
       throw new IllegalStateException("Select and save the local embedding provider before downloading a model");
-    try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){localEmbeddings.downloadModel();}
-    return java.util.Map.of("status", "Local embedding model is ready");
+    // Once the model is there, the crate's documents get their vectors.
+    modelDownloads.start(crateId,Kind.EMBEDDING,localEmbeddings::downloadModel,()->rebuild.rebuildAsync(crateId));
+    return embeddingDownload(crateId);
+  }
+
+  @GetMapping("/settings/providers/local/download")
+  @ResponseBody
+  ModelDownload localModelStatus(@PathVariable UUID crateId) {
+    access.requireMutable(crateId,CrateMember.Role.OWNER);
+    return embeddingDownload(crateId);
   }
 
   @PostMapping("/settings/providers/reranking/local/download")
   @ResponseBody
-  java.util.Map<String, String> downloadLocalRerankingModel(@PathVariable UUID crateId) throws Exception {
+  ModelDownload downloadLocalRerankingModel(@PathVariable UUID crateId) {
     access.requireMutable(crateId,CrateMember.Role.OWNER);
-    try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){reranking.downloadModel();}
-    return java.util.Map.of("status", "Local reranking model is ready");
+    modelDownloads.start(crateId,Kind.RERANKING,reranking::downloadModel,()->{});
+    return rerankingDownload(crateId);
+  }
+
+  @GetMapping("/settings/providers/reranking/local/download")
+  @ResponseBody
+  ModelDownload localRerankingModelStatus(@PathVariable UUID crateId) {
+    access.requireMutable(crateId,CrateMember.Role.OWNER);
+    return rerankingDownload(crateId);
+  }
+
+  record ModelDownload(String state, String message, boolean installed) {}
+
+  private ModelDownload embeddingDownload(UUID crateId) {
+    var status=modelDownloads.status(crateId,Kind.EMBEDDING);
+    return new ModelDownload(status.state().name(),status.message(),localEmbeddings.installed(providerSettings.effectiveEmbedding(crateId)));
+  }
+
+  private ModelDownload rerankingDownload(UUID crateId) {
+    var status=modelDownloads.status(crateId,Kind.RERANKING);
+    return new ModelDownload(status.state().name(),status.message(),localReranking.installed(providerSettings.effectiveReranking(crateId)));
   }
 
   @GetMapping("/api-keys")

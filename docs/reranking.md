@@ -28,7 +28,7 @@ the amount of text sent to a remote provider.
 ## Local ONNX cross-encoder
 
 Select **Local ONNX cross-encoder**, configure a Hugging Face model identifier, pinned revision
-and download URL, then download it from the settings page. For offline operation, provide a bundle
+and download URL, then choose **Download model…** on the settings page and confirm. The download runs in the background; nothing is fetched otherwise. For offline operation, provide a bundle
 path instead. The bundle must contain `tokenizer.json` and either
 `onnx/model_quantized.onnx` or `onnx/model.onnx`, and must be a sequence-classification
 cross-encoder whose `logits` output is a relevance score. Inputs are truncated to 512 tokens.
