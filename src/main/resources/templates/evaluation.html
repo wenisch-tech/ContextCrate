@@ -95,7 +95,7 @@
           <div class="form-text">Managed in Administration → Models (type “Judge for RAG evaluation”).</div></div>
         <div class="col-md-6"><label class="form-label" for="judgeTimeoutSeconds">Timeout (seconds)</label><input class="form-control" id="judgeTimeoutSeconds" type="number" name="judgeTimeoutSeconds" min="5" max="600" th:value="${settings.judgeTimeoutSeconds}"></div>
         <div class="col-md-6"><label class="form-label" for="judgeBaseUrl">Own endpoint URL</label><input class="form-control" id="judgeBaseUrl" name="judgeBaseUrl" placeholder="https://api.example.com/v1" th:value="${settings.judgeBaseUrl}"></div>
-        <div class="col-md-3"><label class="form-label" for="judgeModel">Model identifier</label><input class="form-control" id="judgeModel" name="judgeModel" th:value="${settings.judgeModel}"></div>
+        <div class="col-md-3"><label class="form-label" for="judgeModel">Model identifier</label><input class="form-control" id="judgeModel" name="judgeModel" th:attr="data-model-suggest=@{/crates/{id}/evaluation/models(id=${crate.id})}" data-url-field="#judgeBaseUrl" data-key-field="#judgeApiKey" th:value="${settings.judgeModel}"></div>
         <div class="col-md-3"><label class="form-label" for="judgeApiKey">API key</label><input class="form-control" id="judgeApiKey" type="password" name="judgeApiKey" autocomplete="off" th:placeholder="${settings.judgeApiKeySet} ? 'Stored — leave blank to keep' : ''"></div>
       </div>
       <div class="mt-4"><button class="btn btn-primary">Save settings</button></div>

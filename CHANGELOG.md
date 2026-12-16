@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Model suggestions**: once an endpoint URL and API key are entered, the model field suggests the models that endpoint offers (crate provider settings, shared models, evaluation judge). Any name can still be typed. A stored API key is only used for the URL it was stored with.
 - Fixed: the automatic download of the local embedding and reranking models failed because redirects (as sent by Hugging Face) were not followed.
 - **Agent memory**: a new crate type stores every entry an AI agent sends, word for word, and returns it by hybrid search or by time. A dedicated MCP endpoint at `/api/v1/crates/{crateId}/memory/mcp` offers `memory_store`, `memory_recall`, `memory_get`, `memory_list` and `memory_forget`; Editor keys write and delete, Viewer keys read. No language model runs on write. See Features → Agent memory.
 - Fixed: a running ingestion run could stay unfinished when 20 newer runs existed. Fixed: a document deleted while it was being indexed, or during an index rebuild, could come back.

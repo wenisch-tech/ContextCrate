@@ -426,3 +426,60 @@ if (loginNetworkCanvas) {
   document.addEventListener('visibilitychange', syncNetworkMotion);
   syncNetworkMotion();
 }
+
+// Model suggestions: an input with data-model-suggest offers the models of the endpoint entered next to
+// it. The field stays a plain text input, so any other name can be typed.
+function modelSuggestions(input, index) {
+  const { modelSuggest: endpoint, urlField, keyField, target, targetField, modelId } = input.dataset;
+  const url = document.querySelector(urlField), key = document.querySelector(keyField);
+  const token = input.form?.querySelector('input[name="_csrf"]');
+  if (!url || !key || !token) return;
+  const list = document.createElement('datalist');
+  list.id = `model-suggestions-${index}`;
+  const status = document.createElement('p');
+  status.className = input.classList.contains('form-control') ? 'form-text' : 'field-help';
+  status.setAttribute('role', 'status');
+  input.setAttribute('list', list.id);
+  input.setAttribute('autocomplete', 'off');
+  input.after(list, status);
+
+  let loaded = null, latest = 0;
+  const load = async () => {
+    if (input.readOnly) return;
+    const type = targetField ? document.querySelector(targetField).value : target;
+    const address = url.value.trim();
+    const signature = JSON.stringify([type, address, key.value]);
+    if (signature === loaded) return;
+    loaded = signature;
+    const request = ++latest;
+    list.replaceChildren();
+    status.textContent = address ? 'Loading models…' : '';
+    if (!address) return;
+    const body = new URLSearchParams({ _csrf: token.value, baseUrl: address, apiKey: key.value, target: type || '' });
+    if (modelId) body.set('modelId', modelId);
+    let message, failed = true;
+    try {
+      const response = await fetch(endpoint, { method: 'POST', body, headers: { Accept: 'application/json' } });
+      const result = await response.json();
+      if (request !== latest) return;
+      if (!response.ok) throw new Error(result.error || 'Models could not be loaded');
+      list.replaceChildren(...result.models.map(name => new Option(name, name)));
+      failed = false;
+      message = result.models.length === 0 ? 'The endpoint lists no models. Type the name.'
+        : `${result.models.length} model${result.models.length === 1 ? '' : 's'} found. Clear the field to see all.`;
+    } catch (error) {
+      if (request !== latest) return;
+      // A response that is not JSON is a sign-in page or a refusal; its parse error helps nobody.
+      message = `${error instanceof SyntaxError ? 'Models could not be loaded' : error.message}. You can still type the name.`;
+    }
+    if (failed) loaded = null;
+    status.textContent = message;
+  };
+
+  const refresh = [url, key];
+  if (targetField) refresh.push(document.querySelector(targetField));
+  refresh.forEach(field => field.addEventListener('change', load));
+  input.addEventListener('focus', load);
+}
+
+document.querySelectorAll('input[data-model-suggest]').forEach(modelSuggestions);
