@@ -55,9 +55,12 @@ Under **Settings → Memory** (owners) a crate chooses what `memory_recall` retu
 | --- | --- |
 | Smart (default) | The best matches for the `query`, ranked by relevance. Not exhaustive. |
 | Last K turns | The newest K entries (K from 1 to 100, default 6), oldest first. The query is optional and ignored. |
+| Token window | The newest entries whose summed token cost fits a budget (100 to 1,000,000 tokens, default 4,000), oldest first. The query is optional and ignored. |
 | Full | Every stored entry, oldest first. The query is optional and ignored. |
 
-One turn is one stored entry. Output is capped at about 40,000 characters, and Full reads at most 1,000 entries; when more would be returned, the oldest are left out and the result says how many. Through the API: `PUT /api/v1/crates/{crateId}/settings/memory` with `memoryMode` (`smart`, `last-k`, `full`) and `memoryLastK`.
+**Token window.** Each entry costs its tokens plus 4 for the role and framing. Recall walks the entries from the newest backwards and keeps adding them while the total stays within the budget; the oldest entries that no longer fit are left out of the recall, never deleted (`memory_list` still shows them, and a larger budget brings them back). A summary, if enabled, is paid for first. The newest entry is returned even if it alone is over the budget. The **tokenizer** is configurable: `o200k_base` (GPT-4o and newer, default) or `cl100k_base` (GPT-4, GPT-3.5). Counts are exact for OpenAI models and a close estimate for others. Costs are stored per entry and recounted automatically when the tokenizer changes. Through the API: `memoryMode` `token-budget`, `tokenBudget`, `tokenizer`.
+
+One turn is one stored entry. Output is capped at about 40,000 characters, and Full reads at most 1,000 entries; when more would be returned, the oldest are left out and the result says how many. Through the API: `PUT /api/v1/crates/{crateId}/settings/memory` with `memoryMode` (`smart`, `last-k`, `token-budget`, `full`) and `memoryLastK`.
 
 ## Sessions
 
@@ -67,7 +70,7 @@ The **Memory** page of a memory crate lists the sessions (entries, first and las
 
 ## Summary memory
 
-Only for the modes **Full** and **Last K** (Smart searches anyway). Switch it on under **Settings → Memory**:
+Only for the modes **Full**, **Last K** and **Token window** (Smart searches anyway). Switch it on under **Settings → Memory**:
 
 1. The agent stores both sides of the conversation with `memory_store` (`role` `user` and `assistant`). Each stored entry is one message in the waiting buffer of its session (of the whole crate when sessions are off).
 2. When the buffer holds the configured number of messages (2 to 200, default 10), the server sends the current summary and the buffer to the summary model and asks for an update. This runs in the background and never delays or fails `memory_store`.

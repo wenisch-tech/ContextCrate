@@ -112,15 +112,24 @@ public class RagSettings {
   /** Memory crates: what memory_recall returns: all entries (full), the newest K (last-k) or the best matches (smart). */
   @Column(name="memory_mode",nullable=false,length=16) private String memoryMode="smart";
   @Column(name="memory_last_k",nullable=false) private int memoryLastK=6;
-  public static final java.util.Set<String> MEMORY_MODES=java.util.Set.of("full","last-k","smart");
+  public static final java.util.Set<String> MEMORY_MODES=java.util.Set.of("full","last-k","smart","token-budget");
   /** Memory crates: the agent is asked to pass a session id; the server creates one when it is missing. */
   @Column(name="memory_sessions_enabled",nullable=false) private boolean memorySessionsEnabled;
   public boolean isMemorySessionsEnabled(){return memorySessionsEnabled;} public void updateMemorySessions(boolean enabled){this.memorySessionsEnabled=enabled;}
   public String getMemoryMode(){return memoryMode;} public int getMemoryLastK(){return memoryLastK;}
   public void updateMemory(String mode,int lastK){
-    if(mode==null||!MEMORY_MODES.contains(mode))throw new IllegalArgumentException("memory mode must be one of full, last-k, smart");
+    if(mode==null||!MEMORY_MODES.contains(mode))throw new IllegalArgumentException("memory mode must be one of full, last-k, smart, token-budget");
     this.memoryMode=mode;this.memoryLastK=Math.max(1,Math.min(lastK,100));
   }
+  /** Memory crates, token-budget mode: how many tokens of history recall may return, counted with this tokenizer. */
+  @Column(name="memory_token_budget",nullable=false) private int memoryTokenBudget=4000;
+  @Column(name="memory_tokenizer",nullable=false,length=32) private String memoryTokenizer="o200k_base";
+  public int getMemoryTokenBudget(){return memoryTokenBudget;} public String getMemoryTokenizer(){return memoryTokenizer;}
+  public void updateMemoryTokens(int budget,String tokenizer){
+    if(tokenizer==null||!MEMORY_TOKENIZERS.contains(tokenizer))throw new IllegalArgumentException("tokenizer must be one of "+String.join(", ",MEMORY_TOKENIZERS));
+    this.memoryTokenBudget=Math.max(100,Math.min(budget,1_000_000));this.memoryTokenizer=tokenizer;
+  }
+  public static final java.util.List<String> MEMORY_TOKENIZERS=java.util.List.of("o200k_base","cl100k_base");
   protected RagSettings() {}
   public RagSettings(boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(CrateIds.LEGACY,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }
   public RagSettings(java.util.UUID crateId,boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(crateId,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }

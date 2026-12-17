@@ -86,7 +86,10 @@ class MemorySummaryTest {
     summaries.onStored(crateId, null);
     assertThat(inputs).as("below the trigger").isEmpty();
 
+    // The real service in the context would also react to this store and race with the stub-driven one.
+    summarySettings.update(crateId, false, 4);
     store("message 4", "user", null);
+    summarySettings.update(crateId, true, 4);
     summaries.onStored(crateId, null);
 
     assertThat(inputs).hasSize(1);

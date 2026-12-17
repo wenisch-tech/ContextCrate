@@ -1,0 +1,18 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
+<!-- How full the token window of a session is: summary and entries against the budget. -->
+<div th:fragment="gauge(w, large)" class="ov-gauge"
+     th:classappend="${(large ? 'is-large ' : '') + (w.exceeds ? 'is-over' : (w.hidden > 0 ? 'is-full' : ''))}"
+     role="meter" aria-label="Token window usage" aria-valuemin="0" th:attr="aria-valuemax=${w.budget},aria-valuenow=${w.used}">
+  <div class="ov-gauge-track">
+    <span class="ov-gauge-sum" th:if="${w.summaryTokens > 0}" th:style="|width:${T(java.lang.Math).min(100.0, w.summaryTokens * 100.0 / w.budget)}%|"></span>
+    <span class="ov-gauge-fill" th:style="|width:${T(java.lang.Math).max(0.0, T(java.lang.Math).min(100.0 - w.summaryTokens * 100.0 / w.budget, (w.used - w.summaryTokens) * 100.0 / w.budget))}%|"></span>
+  </div>
+  <div class="ov-gauge-text">
+    <span><strong th:text="${#numbers.formatInteger(w.used, 1, 'COMMA')}"></strong> of <span th:text="${#numbers.formatInteger(w.budget, 1, 'COMMA')}"></span> tokens
+      (<span th:text="${T(java.lang.Math).round(w.used * 100.0 / w.budget)}"></span>%)</span>
+    <span th:if="${w.exceeds}">newest entry exceeds the budget</span>
+    <span th:if="${!w.exceeds and w.hidden > 0}" th:text="|${w.hidden} older not recalled|"></span>
+    <span th:if="${!w.exceeds and w.hidden == 0}">everything fits</span>
+  </div>
+</div>
+</body></html>

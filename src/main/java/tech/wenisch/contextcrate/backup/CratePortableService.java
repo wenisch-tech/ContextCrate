@@ -353,6 +353,7 @@ public class CratePortableService {
     rag.updateFusion(crateId,r.path("fusionVectorWeight").asDouble(0.5));
     rag.updateHyde(crateId,r.path("hydeEnabled").asBoolean(false));
     rag.updateMemory(crateId,textOr(r,"memoryMode","smart"),r.path("memoryLastK").asInt(6));
+    if(r.has("memoryTokenizer"))rag.updateMemoryTokens(crateId,r.path("memoryTokenBudget").asInt(4000),r.path("memoryTokenizer").asText());
     rag.updateMemorySessions(crateId,r.path("memorySessionsEnabled").asBoolean(false));
     rag.updateAdaptiveRetrieval(crateId,r.path("adaptiveRetrievalEnabled").asBoolean(false));
     rag.updateGraphRag(crateId,r.path("graphExtractionEnabled").asBoolean(false),r.path("graphRetrievalEnabled").asBoolean(false),textOr(r,"graphSearchMode","auto"));

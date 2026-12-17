@@ -63,4 +63,27 @@ class MemoryPagesTest {
     var settings = mvc.perform(get("/crates/" + crateId + "/settings").with(authentication(auth))).andReturn().getResponse().getContentAsString();
     assertThat(settings).contains("memory-summary-trigger").contains("name=\"sessionsEnabled\"");
   }
+
+  @Test
+  void theTokenWindowShowsHowFullEachSessionIs() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID crateId = crates.create("Window", null, null, Crate.Kind.MEMORY).getId();
+    mvc.perform(post("/crates/" + crateId + "/settings/memory").with(authentication(auth)).with(csrf())
+        .param("memoryMode", "token-budget").param("memoryTokenBudget", "100").param("memoryTokenizer", "cl100k_base")
+        .param("sessionsEnabled", "true"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    String id = memory.store(crateId, new MemoryService.StoreRequest("first " + "word ".repeat(60), null, "user", List.of(), null, null)).sessionId();
+    memory.store(crateId, new MemoryService.StoreRequest("second " + "word ".repeat(60), id, "assistant", List.of(), null, null));
+
+    var overview = mvc.perform(get("/crates/" + crateId + "/memory").with(authentication(auth))).andReturn().getResponse();
+    assertThat(overview.getStatus()).isEqualTo(200);
+    assertThat(overview.getContentAsString()).contains("ov-gauge").contains("tokens").contains("older not recalled");
+    var page = mvc.perform(get("/crates/" + crateId + "/memory/session").param("id", id).with(authentication(auth))).andReturn().getResponse();
+    assertThat(page.getStatus()).as(page.getContentAsString()).isEqualTo(200);
+    assertThat(page.getContentAsString()).contains("Token window").contains("is-dropped").contains("cl100k_base");
+  }
 }

@@ -135,8 +135,13 @@ public class McpMemoryTools implements McpToolSet {
     if (recalled.summary() != null)
       rendered.append("Summary of the earlier conversation (condensed, not verbatim; updated ")
           .append(recalled.summaryUpdatedAt()).append("):\n").append(recalled.summary()).append("\n\n");
-    rendered.append(recalled.summary() != null ? "Entries since the summary, " : ("last-k".equals(mode) ? "The last " : "All "))
+    rendered.append(recalled.summary() != null ? "Entries since the summary, " : ("last-k".equals(mode) ? "The last " : "token-budget".equals(mode) ? "The newest " : "All "))
         .append(kept.size()).append(" entries, oldest first. ").append(DATA_NOTICE).append('\n');
+    var window = recalled.window();
+    if (window != null)
+      rendered.append("Token window: ").append(window.used()).append(" of ").append(window.budget()).append(" tokens (")
+          .append(window.tokenizer()).append(window.hidden() > 0 ? "); " + window.hidden() + " older entries not shown" : ")")
+          .append(window.exceeds() ? "; the newest entry alone exceeds the budget" : "").append(".\n");
     if (missingSession)
       rendered.append("(No sessionId was given, so entries of all sessions are shown. Pass the sessionId that memory_store "
           + "returned to see only this conversation.)\n");
@@ -156,6 +161,11 @@ public class McpMemoryTools implements McpToolSet {
     payload.put("omitted", omitted);
     if (recalled.summary() != null) payload.put("summary", recalled.summary());
     if (recalled.sessionId() != null) payload.put("sessionId", recalled.sessionId());
+    if (window != null) {
+      payload.put("tokensUsed", window.used());
+      payload.put("tokenBudget", window.budget());
+      payload.put("hiddenEntries", window.hidden());
+    }
     return McpProtocol.toolResult(rendered.toString(), payload);
   }
 

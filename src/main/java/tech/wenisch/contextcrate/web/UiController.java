@@ -800,6 +800,12 @@ public class UiController {
     model.addAttribute("summary", summary);
     model.addAttribute("sections", summarySections(summary == null ? null : summary.summary()));
     model.addAttribute("sessionsEnabled", memoryService.sessionsEnabled(crateId));
+    var window = memoryService.windowOf(crateId, id);
+    model.addAttribute("window", window == null ? null : window.window());
+    model.addAttribute("windowIds", window == null ? java.util.Set.of()
+        : window.entries().stream().map(m -> m.entry().id()).collect(java.util.stream.Collectors.toSet()));
+    model.addAttribute("costs", window == null ? java.util.Map.of()
+        : memoryService.tokenCosts(crateId, entries.entries().stream().map(e -> e.id()).toList()));
     return "memory-session";
   }
 
@@ -891,7 +897,8 @@ public class UiController {
 
   @PostMapping("/settings/memory")
   String saveMemorySettings(@PathVariable UUID crateId, @RequestParam(defaultValue = "smart") String memoryMode,
-      @RequestParam(defaultValue = "6") int memoryLastK, @RequestParam(defaultValue = "false") boolean sessionsEnabled,
+      @RequestParam(defaultValue = "6") int memoryLastK, @RequestParam(defaultValue = "4000") int memoryTokenBudget,
+      @RequestParam(defaultValue = "o200k_base") String memoryTokenizer, @RequestParam(defaultValue = "false") boolean sessionsEnabled,
       @RequestParam(defaultValue = "false") boolean summaryEnabled,
       @RequestParam(defaultValue = "10") int summaryTriggerMessages,
       @RequestParam(defaultValue = "") String summaryModelChoice, @RequestParam(defaultValue = "") String summaryBaseUrl,
@@ -900,6 +907,7 @@ public class UiController {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     try {
       ragSettings.updateMemory(crateId, memoryMode, memoryLastK);
+      ragSettings.updateMemoryTokens(crateId, memoryTokenBudget, memoryTokenizer);
       ragSettings.updateMemorySessions(crateId, sessionsEnabled);
       memorySummarySettings.update(crateId, summaryEnabled, summaryTriggerMessages);
       UUID shared = summaryModelChoice.isBlank() || summaryModelChoice.equals("own") ? null : UUID.fromString(summaryModelChoice);

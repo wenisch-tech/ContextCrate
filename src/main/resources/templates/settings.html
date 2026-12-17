@@ -285,11 +285,23 @@
               <select class="input" id="memory-mode" name="memoryMode">
                 <option value="smart" th:selected="${rag.memoryMode == 'smart'}">Smart: the best matches for the question</option>
                 <option value="last-k" th:selected="${rag.memoryMode == 'last-k'}">Last K turns: only the newest entries</option>
+                <option value="token-budget" th:selected="${rag.memoryMode == 'token-budget'}">Token window: the newest entries that fit a token budget</option>
                 <option value="full" th:selected="${rag.memoryMode == 'full'}">Full: everything stored</option>
               </select>
               <p class="field-help" x-show="mode==='smart'">Searches the memory and returns the most relevant entries, ranked by relevance. Not exhaustive.</p>
               <p class="field-help" x-show="mode==='last-k'" x-cloak>Ignores the question and returns the newest K entries, oldest first, like a transcript.</p>
               <p class="field-help" x-show="mode==='full'" x-cloak>Ignores the question and returns every entry, oldest first. Output is capped at about 40,000 characters; when a memory is larger, the oldest entries are left out.</p>
+            </div>
+            <div class="field" x-show="mode==='token-budget'" x-cloak>
+              <label class="field-label" for="memory-token-budget">Token budget</label>
+              <input class="input" id="memory-token-budget" name="memoryTokenBudget" type="number" min="100" max="1000000" th:value="${rag.memoryTokenBudget}">
+              <p class="field-help">Recall returns the newest entries whose summed token cost fits; the oldest ones are left out (not deleted). Each entry costs its tokens plus 4. A summary, if enabled, counts against the budget first.</p>
+              <label class="field-label" for="memory-tokenizer">Tokenizer</label>
+              <select class="input" id="memory-tokenizer" name="memoryTokenizer">
+                <option value="o200k_base" th:selected="${rag.memoryTokenizer == 'o200k_base'}">o200k_base (GPT-4o and newer)</option>
+                <option value="cl100k_base" th:selected="${rag.memoryTokenizer == 'cl100k_base'}">cl100k_base (GPT-4, GPT-3.5)</option>
+              </select>
+              <p class="field-help">Exact for OpenAI models, a close estimate for other models.</p>
             </div>
             <div class="field" x-show="mode==='last-k'" x-cloak>
               <label class="field-label" for="memory-last-k">Number of entries (K)</label>

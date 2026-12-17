@@ -513,6 +513,21 @@ html.light .kg-canvas, html[data-theme="light"] .kg-canvas { background:
   .ov-models span { margin-right:.5rem; color:var(--color-ink-300); }
   .ov-models code { overflow-wrap:anywhere; color:var(--color-ink-100); }
   .ov-panel { border:1px solid var(--ov-line); border-radius:12px; }
+  /* Token window gauge: how much of the budget the recall of a session uses. */
+  .ov-gauge { display:grid; gap:.4rem; min-width:10.5rem; }
+  .ov-gauge-track { display:flex; height:.5rem; overflow:hidden; border-radius:999px; background:color-mix(in srgb,var(--ov-line) 70%,transparent); }
+  .ov-gauge-sum { background:var(--color-brand-500); }
+  .ov-gauge-fill { background:var(--color-cyan-500); transition:width .3s ease; }
+  .ov-gauge.is-full .ov-gauge-fill { background:var(--color-warn-500); }
+  .ov-gauge.is-over .ov-gauge-fill { background:var(--color-bad-500); }
+  .ov-gauge-text { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.1rem .75rem; font-size:.76rem; color:var(--color-ink-300); }
+  .ov-gauge-text strong { color:var(--color-white); font-weight:600; }
+  .ov-gauge.is-large .ov-gauge-track { height:.9rem; }
+  .ov-gauge.is-large .ov-gauge-text { font-size:.85rem; }
+  .ov-legend { display:flex; flex-wrap:wrap; gap:.4rem 1.25rem; font-size:.78rem; color:var(--color-ink-300); }
+  .ov-legend i { display:inline-block; width:.6rem; height:.6rem; margin-right:.4rem; border-radius:3px; vertical-align:baseline; }
+  .ov-table tr.is-dropped td { opacity:.55; }
+  @media (prefers-reduced-motion:reduce) { .ov-gauge-fill { transition:none; } }
   .ov-activity { display:grid; gap:2rem; }
   .ov-activity h3 { font-size:1rem; font-weight:700; }
   .ov-activity p { font-size:.85rem; color:var(--color-ink-300); }

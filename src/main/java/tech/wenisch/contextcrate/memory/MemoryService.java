@@ -58,6 +58,7 @@ public class MemoryService {
   private static final long POLL_MS = 100;
   /** The most entries that recall in full mode reads. */
   static final int FULL_FETCH_CAP = 1_000;
+  private final TokenCounter tokens;
 
   /** @param clientTimestamp the client's own time of the entry, kept as metadata */
   public record StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
@@ -79,7 +80,7 @@ public class MemoryService {
 
   /** One session (or the entries without one, with the empty id) as the memory page shows it. */
   public record SessionInfo(String sessionId, long entries, Instant firstAt, Instant lastAt, boolean summarized,
-      Instant summaryUpdatedAt, long buffered, String summaryError) {}
+      Instant summaryUpdatedAt, long buffered, String summaryError, TokenWindow window) {}
 
   /**
    * What recall returns in the modes that read the log.
@@ -87,7 +88,22 @@ public class MemoryService {
    * @param summary the condensed earlier conversation, or null
    * @param entries newest first
    */
-  public record Recalled(String mode, String sessionId, String summary, Instant summaryUpdatedAt, List<Match> entries) {}
+  public record Recalled(String mode, String sessionId, String summary, Instant summaryUpdatedAt, List<Match> entries,
+      TokenWindow window) {
+    public Recalled(String mode, String sessionId, String summary, Instant summaryUpdatedAt, List<Match> entries) {
+      this(mode, sessionId, summary, summaryUpdatedAt, entries, null);
+    }
+  }
+
+  /**
+   * The token-budget view of a recall.
+   *
+   * @param used tokens of the summary and the returned entries
+   * @param summaryTokens the part of {@code used} that the summary takes
+   * @param hidden entries that were left out because the budget was full
+   * @param exceeds the newest entry alone is bigger than the budget and was returned anyway
+   */
+  public record TokenWindow(int used, int budget, String tokenizer, long hidden, boolean exceeds, int summaryTokens) {}
 
   public record Entry(UUID id, Instant createdAt, String content, String sessionId, String role, List<String> tags,
       String clientTimestamp, String writtenBy) {}
@@ -124,7 +140,7 @@ public class MemoryService {
       IngestionJobRepository jobs, IngestionRunRepository runs, SourceItemRepository items,
       AcquisitionRecordRepository acquisitions, NormalizedDocumentRepository documents, DocumentChunkRepository chunks,
       AuditLogRepository audits, PipelineQueue queue, SearchIndex index, RagSettingsService settings, JdbcTemplate jdbc,
-      PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings, MemorySummaryService summaries,
+      PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings, MemorySummaryService summaries, TokenCounter tokens,
       @Value("${contextcrate.memory.max-entry-characters:64000}") int maxEntryCharacters,
       @Value("${contextcrate.memory.store-wait-ms:10000}") long storeWaitMs) {
     this.crates = crates; this.access = access; this.sources = sources; this.jobs = jobs; this.runs = runs;
@@ -132,6 +148,7 @@ public class MemoryService {
     this.audits = audits; this.queue = queue; this.index = index; this.settings = settings; this.jdbc = jdbc;
     this.embeddings = embeddings;
     this.summaries = summaries;
+    this.tokens = tokens;
     this.transaction = new TransactionTemplate(transactionManager);
     this.strategies = strategies.stream().collect(Collectors.toMap(MemoryWriteStrategy::name, Function.identity()));
     this.maxEntryCharacters = maxEntryCharacters;
@@ -227,8 +244,10 @@ public class MemoryService {
     document.createdAt(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
     document.version(source.getId(), uri, 1);
     documents.saveAndFlush(document);
-    if (request.sessionId() != null && !request.sessionId().isBlank())
-      jdbc.update("update normalized_document set memory_session_id = ? where id = ?", request.sessionId(), id);
+    String tokenizer = settings.current(crateId).getMemoryTokenizer();
+    jdbc.update("update normalized_document set memory_session_id = ?, memory_tokens = ?, memory_tokenizer = ? where id = ?",
+        request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId(),
+        tokens.cost(tokenizer, content), tokenizer, id);
     saveChunks(crateId, id, title, content);
     return new Written(document.getCreatedAt(), run.getId());
   }
@@ -337,7 +356,13 @@ public class MemoryService {
       return new Recalled(memoryMode, sessionId, null, null, recall(crateId, query, limit, mode));
     boolean sessionsOn = configured.isMemorySessionsEnabled();
     boolean scoped = sessionsOn && sessionId != null && !sessionId.isBlank();
-    String scope = scoped ? sessionId : "";
+    return readLog(crateId, configured, sessionsOn, scoped, scoped ? sessionId : "", scoped ? sessionId : null);
+  }
+
+  /** Reads one scope of the log; {@code scoped} false reads the whole crate, {@code scope} is empty for entries without a session. */
+  private Recalled readLog(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured, boolean sessionsOn,
+      boolean scoped, String scope, String resultSession) {
+    String memoryMode = configured.getMemoryMode();
     String summary = null;
     Instant summaryUpdatedAt = null;
     var filter = MemoryScope.filter(crateId, scoped, scope);
@@ -351,6 +376,8 @@ public class MemoryService {
           filter = filter.and("created_at > ?", java.sql.Timestamp.from(snapshot.summarizedThrough()));
       }
     }
+    if ("token-budget".equals(memoryMode))
+      return tokenWindow(crateId, configured, filter, resultSession, summary, summaryUpdatedAt);
     int count = "last-k".equals(memoryMode) ? configured.getMemoryLastK() : FULL_FETCH_CAP;
     List<Object> args = new ArrayList<>(filter.args());
     args.add(count);
@@ -359,7 +386,58 @@ public class MemoryService {
     var found = byId(ids);
     var matches = ids.stream().map(found::get).filter(java.util.Objects::nonNull)
         .map(document -> new Match(entry(document), document.getBody(), 0f)).toList();
-    return new Recalled(memoryMode, scoped ? sessionId : null, summary, summaryUpdatedAt, matches);
+    return new Recalled(memoryMode, resultSession, summary, summaryUpdatedAt, matches);
+  }
+
+  /**
+   * The newest entries whose summed token cost fits the budget; the oldest are left out (not deleted). The summary,
+   * if any, is paid for first. The newest entry is always returned, even when it alone is over the budget.
+   */
+  private Recalled tokenWindow(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured,
+      MemoryScope.Filter filter, String sessionId, String summary, Instant summaryUpdatedAt) {
+    String tokenizer = configured.getMemoryTokenizer();
+    int budget = configured.getMemoryTokenBudget();
+    int summaryTokens = summary == null ? 0 : tokens.count(tokenizer, summary);
+    int used = summaryTokens;
+    List<UUID> selected = new ArrayList<>();
+    boolean exceeds = false;
+    boolean full = false;
+    final int batch = 200;
+    for (int offset = 0; offset < FULL_FETCH_CAP && !full; offset += batch) {
+      List<Object> args = new ArrayList<>(filter.args());
+      args.add(batch);
+      args.add(offset);
+      var rows = jdbc.queryForList("select id, memory_tokens, memory_tokenizer from normalized_document where "
+          + filter.sql() + " order by created_at desc, id limit ? offset ?", args.toArray());
+      if (rows.isEmpty()) break;
+      for (var row : rows) {
+        UUID id = (UUID) row.get("id");
+        Number stored = (Number) row.get("memory_tokens");
+        int cost;
+        if (stored != null && tokenizer.equals(row.get("memory_tokenizer"))) cost = stored.intValue();
+        else {
+          // Stored before the mode existed, or counted with another tokenizer: count once and keep the result.
+          String body = jdbc.queryForObject("select body from normalized_document where id = ?", String.class, id);
+          cost = tokens.cost(tokenizer, body);
+          jdbc.update("update normalized_document set memory_tokens = ?, memory_tokenizer = ? where id = ?",
+              cost, tokenizer, id);
+        }
+        if (selected.isEmpty() && used + cost > budget) exceeds = true;
+        else if (used + cost > budget) {
+          full = true;
+          break;
+        }
+        selected.add(id);
+        used += cost;
+      }
+    }
+    long total = jdbc.queryForObject("select count(*) from normalized_document where " + filter.sql(), Long.class,
+        filter.args().toArray());
+    var found = byId(selected);
+    var matches = selected.stream().map(found::get).filter(java.util.Objects::nonNull)
+        .map(document -> new Match(entry(document), document.getBody(), 0f)).toList();
+    return new Recalled("token-budget", sessionId, summary, summaryUpdatedAt, matches,
+        new TokenWindow(used, budget, tokenizer, Math.max(0, total - selected.size()), exceeds, summaryTokens));
   }
 
   /** The sessions of a memory crate, newest activity first, for the memory page. */
@@ -370,7 +448,8 @@ public class MemoryService {
         + " from normalized_document where " + MemoryScope.ENTRY_FILTER
         + " group by coalesce(memory_session_id, '') order by max(created_at) desc limit 500",
         (rs, i) -> new Row(rs.getString(1), rs.getLong(2), rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), crateId);
-    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    var configured = settings.current(crateId);
+    boolean sessionsOn = configured.isMemorySessionsEnabled();
     List<SessionInfo> result = new ArrayList<>();
     for (var row : rows) {
       String scope = sessionsOn ? row.id() : "";
@@ -378,7 +457,36 @@ public class MemoryService {
       boolean summarized = snapshot != null && snapshot.summary() != null;
       long buffered = summarized ? summaries.bufferSize(crateId, sessionsOn, scope) : row.entries();
       result.add(new SessionInfo(row.id(), row.entries(), row.first(), row.last(), summarized,
-          snapshot == null ? null : snapshot.updatedAt(), buffered, snapshot == null ? null : snapshot.error()));
+          snapshot == null ? null : snapshot.updatedAt(), buffered, snapshot == null ? null : snapshot.error(),
+          window(crateId, configured, sessionsOn, row.id())));
+    }
+    return result;
+  }
+
+  private TokenWindow window(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured, boolean sessionsOn,
+      String sessionId) {
+    if (!"token-budget".equals(configured.getMemoryMode())) return null;
+    return readLog(crateId, configured, sessionsOn, sessionsOn, sessionsOn ? sessionId : "", sessionId).window();
+  }
+
+  /** What recall returns for one session of the memory page: the window and which entries are inside it. */
+  public Recalled windowOf(UUID crateId, String sessionId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    var configured = settings.current(crateId);
+    if (!"token-budget".equals(configured.getMemoryMode())) return null;
+    boolean sessionsOn = configured.isMemorySessionsEnabled();
+    return readLog(crateId, configured, sessionsOn, sessionsOn, sessionsOn ? (sessionId == null ? "" : sessionId) : "", sessionId);
+  }
+
+  /** Stored token cost per entry; entries that have not been counted with the current tokenizer are missing. */
+  public java.util.Map<UUID, Integer> tokenCosts(UUID crateId, List<UUID> ids) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    var tokenizer = settings.current(crateId).getMemoryTokenizer();
+    var result = new java.util.HashMap<UUID, Integer>();
+    for (UUID id : ids) {
+      var rows = jdbc.queryForList("select memory_tokens, memory_tokenizer from normalized_document where id = ? and crate_id = ?", id, crateId);
+      if (!rows.isEmpty() && rows.getFirst().get("memory_tokens") != null && tokenizer.equals(rows.getFirst().get("memory_tokenizer")))
+        result.put(id, ((Number) rows.getFirst().get("memory_tokens")).intValue());
     }
     return result;
   }
