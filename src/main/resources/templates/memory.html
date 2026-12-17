@@ -1,0 +1,29 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><head><th:block th:replace="~{fragments :: head('Memory')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Memory')}"></header><div th:replace="~{fragments :: elevation}"></div>
+<main class="ov">
+<div class="ov-wrap ov-page">
+  <div class="ov-phead">
+    <div><h1>Memory</h1>
+      <p><th:block th:text="${sessions.size()}"></th:block> <th:block th:text="${sessions.size() == 1 ? 'session' : 'sessions'}"></th:block>.
+        Recall mode: <strong th:text="${memoryMode == 'last-k' ? 'Last K turns' : (memoryMode == 'full' ? 'Full' : 'Smart')}"></strong>,
+        sessions <strong th:text="${sessionsEnabled ? 'on' : 'off'}"></strong><th:block th:if="${summaryEnabled and memoryMode != 'smart'}">, summary memory <strong>on</strong></th:block>.</p></div>
+    <a class="ov-btn" th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}" th:href="@{/crates/{id}/settings(id=${crate.id})} + '#memory'"><i data-lucide="settings-2" class="size-4"></i>Memory settings</a>
+  </div>
+  <p class="alert-info mb-4" th:unless="${sessionsEnabled}">Sessions are off. Turn them on in the memory settings so that agents get a session id and each conversation has its own summary.</p>
+  <div class="ov-panel ov-list"><table class="ov-table">
+    <thead><tr><th>Session</th><th class="ov-num">Entries</th><th>First entry</th><th>Last activity</th><th>Summary</th></tr></thead>
+    <tbody>
+      <tr th:each="s:${sessions}">
+        <td data-label="Session" class="ov-main"><a th:href="@{/crates/{crateId}/memory/session(crateId=${crate.id},id=${s.sessionId})}"><code th:text="${s.sessionId.isEmpty() ? '(no session)' : s.sessionId}"></code></a></td>
+        <td data-label="Entries" class="ov-num" th:text="${s.entries}"></td>
+        <td data-label="First entry"><time th:datetime="${s.firstAt}" th:text="${s.firstAt}"></time></td>
+        <td data-label="Last activity"><time th:datetime="${s.lastAt}" th:text="${s.lastAt}"></time></td>
+        <td data-label="Summary"><span th:if="${s.summaryError != null}" class="ov-pill is-bad" th:title="${s.summaryError}">Failed</span><span th:if="${s.summaryError == null and s.summarized}" class="ov-pill is-good" th:text="|Updated, ${s.buffered} waiting|"></span><span th:if="${s.summaryError == null and !s.summarized}" class="text-ink-500">—</span></td>
+      </tr>
+      <tr th:if="${sessions.empty}"><td colspan="5" class="empty-state">Nothing is stored yet. Entries appear here once an agent calls memory_store.</td></tr>
+    </tbody>
+  </table></div>
+</div></main></div>
+</body></html>

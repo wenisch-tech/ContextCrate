@@ -43,6 +43,14 @@ public class UiController {
   private final DocumentChunkRepository documentChunks;
   private final ExtractionService extraction;
   private final RagSettingsService ragSettings;
+  private tech.wenisch.contextcrate.memory.MemorySummarySettingsService memorySummarySettings;
+  private tech.wenisch.contextcrate.memory.MemoryService memoryService;
+  @org.springframework.beans.factory.annotation.Autowired
+  void setMemory(tech.wenisch.contextcrate.memory.MemorySummarySettingsService summarySettings,
+      tech.wenisch.contextcrate.memory.MemoryService memory) {
+    this.memorySummarySettings = summarySettings;
+    this.memoryService = memory;
+  }
   private final RuntimeProviderSettings providerSettings;
   private final SharedModelService sharedModels;
   private final LocalOnnxEmbeddingProvider localEmbeddings;
@@ -746,6 +754,55 @@ public class UiController {
     return "redirect:/crates/"+crateId+"/extractions";
   }
 
+  /** One section of a structured memory summary. */
+  public record SummarySection(String title, java.util.List<String> items) {}
+
+  static java.util.List<SummarySection> summarySections(String summary) {
+    var sections = new java.util.ArrayList<SummarySection>();
+    if (summary == null) return sections;
+    String title = null;
+    java.util.List<String> items = new java.util.ArrayList<>();
+    for (String line : summary.split("\\R")) {
+      if (line.startsWith("## ")) {
+        if (title != null) sections.add(new SummarySection(title, items));
+        title = line.substring(3).strip();
+        items = new java.util.ArrayList<>();
+      } else if (title != null && !line.isBlank()) {
+        items.add(line.strip().replaceFirst("^[-*]\\s*", ""));
+      }
+    }
+    if (title != null) sections.add(new SummarySection(title, items));
+    return sections;
+  }
+
+  @GetMapping("/memory")
+  String memory(@PathVariable UUID crateId, Model model) {
+    access.require(crateId, CrateMember.Role.VIEWER);
+    model.addAttribute("sessions", memoryService.sessions(crateId));
+    model.addAttribute("sessionsEnabled", memoryService.sessionsEnabled(crateId));
+    model.addAttribute("memoryMode", memoryService.recallMode(crateId));
+    model.addAttribute("summaryEnabled", memorySummarySettings.current(crateId).isEnabled());
+    return "memory";
+  }
+
+  @GetMapping("/memory/session")
+  String memorySession(@PathVariable UUID crateId, @RequestParam(defaultValue = "") String id,
+      @RequestParam(defaultValue = "0") int page, Model model) {
+    access.require(crateId, CrateMember.Role.VIEWER);
+    int size = 50;
+    var entries = memoryService.list(crateId, size, Math.max(0, page) * size, true, id);
+    var summary = memoryService.summary(crateId, id);
+    model.addAttribute("sessionId", id);
+    model.addAttribute("entries", entries.entries());
+    model.addAttribute("total", entries.total());
+    model.addAttribute("page", Math.max(0, page));
+    model.addAttribute("hasNext", (long) (Math.max(0, page) + 1) * size < entries.total());
+    model.addAttribute("summary", summary);
+    model.addAttribute("sections", summarySections(summary == null ? null : summary.summary()));
+    model.addAttribute("sessionsEnabled", memoryService.sessionsEnabled(crateId));
+    return "memory-session";
+  }
+
   @GetMapping("/operations")
   String operations(@PathVariable UUID crateId,Model model) {
     model.addAttribute("properties", properties);
@@ -766,6 +823,7 @@ public class UiController {
   String settings(@PathVariable UUID crateId,Model model) {
     access.requireMutable(crateId,CrateMember.Role.OWNER);
     model.addAttribute("rag", ragSettings.current(crateId));
+    model.addAttribute("memorySummary", memorySummarySettings.view(crateId));
     model.addAttribute("graphStatus", graphStore == null ? tech.wenisch.contextcrate.graph.GraphModel.BuildStatus.NONE : graphStore.status(crateId));
     if (backendService != null) model.addAttribute("backends", backendService.view(crateId));
     if (systemPromptService != null) model.addAttribute("systemPrompt", systemPromptService.view(crateId));
@@ -833,10 +891,19 @@ public class UiController {
 
   @PostMapping("/settings/memory")
   String saveMemorySettings(@PathVariable UUID crateId, @RequestParam(defaultValue = "smart") String memoryMode,
-      @RequestParam(defaultValue = "6") int memoryLastK) {
+      @RequestParam(defaultValue = "6") int memoryLastK, @RequestParam(defaultValue = "false") boolean sessionsEnabled,
+      @RequestParam(defaultValue = "false") boolean summaryEnabled,
+      @RequestParam(defaultValue = "10") int summaryTriggerMessages,
+      @RequestParam(defaultValue = "") String summaryModelChoice, @RequestParam(defaultValue = "") String summaryBaseUrl,
+      @RequestParam(defaultValue = "") String summaryModel, @RequestParam(defaultValue = "") String summaryApiKey,
+      @RequestParam(defaultValue = "120") int summaryTimeoutSeconds) {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     try {
       ragSettings.updateMemory(crateId, memoryMode, memoryLastK);
+      ragSettings.updateMemorySessions(crateId, sessionsEnabled);
+      memorySummarySettings.update(crateId, summaryEnabled, summaryTriggerMessages);
+      UUID shared = summaryModelChoice.isBlank() || summaryModelChoice.equals("own") ? null : UUID.fromString(summaryModelChoice);
+      memorySummarySettings.updateModel(crateId, shared, summaryBaseUrl, summaryModel, summaryApiKey, summaryTimeoutSeconds);
     } catch (IllegalArgumentException e) {
       return "redirect:/crates/" + crateId + "/settings?memoryError=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8) + "#memory";
     }

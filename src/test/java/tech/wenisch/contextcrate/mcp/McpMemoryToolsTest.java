@@ -39,6 +39,10 @@ class McpMemoryToolsTest {
     return String.valueOf(((Map<?, ?>) ((List<?>) result.get(McpProtocol.CONTENT)).getFirst()).get(McpProtocol.TEXT));
   }
 
+  private static MemoryService.Recalled recalled(String mode, List<MemoryService.Match> entries) {
+    return new MemoryService.Recalled(mode, null, null, null, entries);
+  }
+
   private static MemoryService.Match match(String passage) {
     return new MemoryService.Match(new MemoryService.Entry(UUID.randomUUID(), Instant.now(), passage, "s1", "user",
         List.of("ops"), null, "api-key:agent"), passage, 1f);
@@ -49,13 +53,13 @@ class McpMemoryToolsTest {
     assertThat(call("memory_recall", "{}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
     assertThat(call("memory_store", "{\"content\":\"x\",\"tags\":\"ops\"}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
     assertThat(call("memory_list", "{\"order\":\"random\"}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
-    verify(memory, never()).recall(any(), any(), anyInt(), any());
+    verify(memory, never()).recallFor(any(), any(), anyInt(), any(), any());
   }
 
   @Test
   void lastKRecallNeedsNoQueryAndShowsOldestFirst() throws Exception {
     when(memory.recallMode(crate.getId())).thenReturn("last-k");
-    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of(match("newer"), match("older")));
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("last-k", List.of(match("newer"), match("older"))));
 
     String rendered = text(call("memory_recall", "{}"));
 
@@ -67,7 +71,7 @@ class McpMemoryToolsTest {
   void fullRecallDropsTheOldestEntriesWhenOverBudget() throws Exception {
     when(memory.recallMode(crate.getId())).thenReturn("full");
     String big = "b".repeat(15_000);
-    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of(match("c" + big), match("b" + big), match("a" + big)));
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("full", List.of(match("c" + big), match("b" + big), match("a" + big))));
 
     String rendered = text(call("memory_recall", "{}"));
 
@@ -76,18 +80,40 @@ class McpMemoryToolsTest {
   }
 
   @Test
+  void aSummaryComesBeforeTheEntriesSinceIt() throws Exception {
+    when(memory.recallMode(crate.getId())).thenReturn("full");
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(new MemoryService.Recalled("full", "s1",
+        "## Facts\n- a\n## Decisions\n- none\n## Open questions\n- none", Instant.now(), List.of(match("latest"))));
+
+    String rendered = text(call("memory_recall", "{\"sessionId\":\"s1\"}"));
+
+    assertThat(rendered).contains("Summary of the earlier conversation").contains("## Facts").contains("Entries since the summary, 1");
+    assertThat(rendered.indexOf("## Facts")).isLessThan(rendered.indexOf("latest"));
+  }
+
+  @Test
+  void aNewSessionIsReturnedWithTheInstructionToReuseIt() throws Exception {
+    when(memory.store(any(), any())).thenReturn(new MemoryService.StoreResult(UUID.randomUUID(), Instant.now(), true, "sess-abc", true));
+
+    var result = call("memory_store", "{\"content\":\"x\"}");
+
+    assertThat(text(result)).contains("sess-abc").contains("every further memory call");
+    assertThat(((Map<?, ?>) result.get(McpProtocol.STRUCTURED_CONTENT)).get("sessionId")).isEqualTo("sess-abc");
+  }
+
+  @Test
   void boundsTheLimit() throws Exception {
-    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of());
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of()));
 
     call("memory_recall", "{\"query\":\"q\",\"limit\":1000}");
 
-    verify(memory).recall(crate.getId(), "q", McpTools.SEARCH_MAX_LIMIT, null);
+    verify(memory).recallFor(crate.getId(), "q", McpTools.SEARCH_MAX_LIMIT, null, null);
   }
 
   @Test
   void staysWithinTheOutputBudgetAndSaysSo() throws Exception {
     String passage = "a".repeat(30_000);
-    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of(match(passage), match(passage), match(passage)));
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of(match(passage), match(passage), match(passage))));
 
     String rendered = text(call("memory_recall", "{\"query\":\"q\"}"));
 

@@ -26,7 +26,7 @@ import tech.wenisch.contextcrate.repository.*;
 public class CrateDuplicationService {
   private static final Logger log = LoggerFactory.getLogger(CrateDuplicationService.class);
   /** One row per crate, keyed by crate_id. */
-  static final String[] SETTINGS_TABLES = {"crate_rag_settings", "crate_provider_settings", "crate_evaluation_settings"};
+  static final String[] SETTINGS_TABLES = {"crate_rag_settings", "crate_provider_settings", "crate_evaluation_settings", "crate_memory_summary_settings"};
 
   private final CrateService crateService;
   private final CrateRepository crates;

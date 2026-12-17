@@ -71,7 +71,23 @@ public class MemoryService {
   }
 
   /** @param indexed false when the wait for indexing ran out; the entry becomes searchable shortly */
-  public record StoreResult(UUID id, Instant createdAt, boolean indexed) {}
+  public record StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated) {
+    public StoreResult(UUID id, Instant createdAt, boolean indexed) {
+      this(id, createdAt, indexed, null, false);
+    }
+  }
+
+  /** One session (or the entries without one, with the empty id) as the memory page shows it. */
+  public record SessionInfo(String sessionId, long entries, Instant firstAt, Instant lastAt, boolean summarized,
+      Instant summaryUpdatedAt, long buffered, String summaryError) {}
+
+  /**
+   * What recall returns in the modes that read the log.
+   *
+   * @param summary the condensed earlier conversation, or null
+   * @param entries newest first
+   */
+  public record Recalled(String mode, String sessionId, String summary, Instant summaryUpdatedAt, List<Match> entries) {}
 
   public record Entry(UUID id, Instant createdAt, String content, String sessionId, String role, List<String> tags,
       String clientTimestamp, String writtenBy) {}
@@ -97,6 +113,7 @@ public class MemoryService {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transaction;
   private final EmbeddingProvider embeddings;
+  private final MemorySummaryService summaries;
   private final Map<String, MemoryWriteStrategy> strategies;
   private final int maxEntryCharacters;
   private final long storeWaitMs;
@@ -107,13 +124,14 @@ public class MemoryService {
       IngestionJobRepository jobs, IngestionRunRepository runs, SourceItemRepository items,
       AcquisitionRecordRepository acquisitions, NormalizedDocumentRepository documents, DocumentChunkRepository chunks,
       AuditLogRepository audits, PipelineQueue queue, SearchIndex index, RagSettingsService settings, JdbcTemplate jdbc,
-      PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings,
+      PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings, MemorySummaryService summaries,
       @Value("${contextcrate.memory.max-entry-characters:64000}") int maxEntryCharacters,
       @Value("${contextcrate.memory.store-wait-ms:10000}") long storeWaitMs) {
     this.crates = crates; this.access = access; this.sources = sources; this.jobs = jobs; this.runs = runs;
     this.items = items; this.acquisitions = acquisitions; this.documents = documents; this.chunks = chunks;
     this.audits = audits; this.queue = queue; this.index = index; this.settings = settings; this.jdbc = jdbc;
     this.embeddings = embeddings;
+    this.summaries = summaries;
     this.transaction = new TransactionTemplate(transactionManager);
     this.strategies = strategies.stream().collect(Collectors.toMap(MemoryWriteStrategy::name, Function.identity()));
     this.maxEntryCharacters = maxEntryCharacters;
@@ -134,6 +152,14 @@ public class MemoryService {
     var strategyName = settings.current(crateId).getMemoryStrategy();
     var strategy = strategies.get(strategyName);
     if (strategy == null) throw new IllegalStateException("Unknown memory strategy " + strategyName);
+    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    boolean sessionCreated = false;
+    if (sessionsOn && (request.sessionId() == null || request.sessionId().isBlank())) {
+      request = new StoreRequest(request.content(), "sess-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+          request.role(), request.tags(), request.idempotencyKey(), request.clientTimestamp());
+      sessionCreated = true;
+    }
+    String sessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId();
     var records = strategy.records(request);
     StoreResult result = null;
     for (int i = 0; i < records.size(); i++) {
@@ -141,8 +167,9 @@ public class MemoryService {
       UUID id = record.idempotencyKey() == null || record.idempotencyKey().isBlank() ? UUID.randomUUID()
           : stable("memory:" + crateId + ":" + i + ":" + record.idempotencyKey());
       StoreResult saved = save(crateId, id, record);
-      if (result == null) result = saved;
+      if (result == null) result = new StoreResult(saved.id(), saved.createdAt(), saved.indexed(), sessionId, sessionCreated);
     }
+    summaries.onStored(crateId, sessionId);
     metrics.time("memory.store.duration", crateId, System.nanoTime() - started);
     return result;
   }
@@ -199,7 +226,9 @@ public class MemoryService {
     // The database keeps microseconds; store must report the same time as later reads.
     document.createdAt(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
     document.version(source.getId(), uri, 1);
-    documents.save(document);
+    documents.saveAndFlush(document);
+    if (request.sessionId() != null && !request.sessionId().isBlank())
+      jdbc.update("update normalized_document set memory_session_id = ? where id = ?", request.sessionId(), id);
     saveChunks(crateId, id, title, content);
     return new Written(document.getCreatedAt(), run.getId());
   }
@@ -240,11 +269,20 @@ public class MemoryService {
 
   /** Time-ordered browsing straight from the database, with the true total. */
   public Page list(UUID crateId, int limit, int offset, boolean newestFirst) {
+    return list(crateId, limit, offset, newestFirst, null);
+  }
+
+  /** @param sessionId only the entries of this session; null for all, the empty id for those without a session */
+  public Page list(UUID crateId, int limit, int offset, boolean newestFirst, String sessionId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
-    String where = " from normalized_document where crate_id = ? and current_version and identity_uri like 'memory://%'";
-    long total = jdbc.queryForObject("select count(*)" + where, Long.class, crateId);
+    var filter = MemoryScope.filter(crateId, sessionId != null, sessionId);
+    String where = " from normalized_document where " + filter.sql();
+    long total = jdbc.queryForObject("select count(*)" + where, Long.class, filter.array());
+    List<Object> args = new ArrayList<>(filter.args());
+    args.add(limit);
+    args.add(Math.max(0, offset));
     List<UUID> ids = jdbc.queryForList("select id" + where + " order by created_at " + (newestFirst ? "desc" : "asc")
-        + ", id limit ? offset ?", UUID.class, crateId, limit, Math.max(0, offset));
+        + ", id limit ? offset ?", UUID.class, args.toArray());
     var found = byId(ids);
     return new Page(total, ids.stream().map(found::get).filter(java.util.Objects::nonNull).map(this::entry).toList());
   }
@@ -258,10 +296,7 @@ public class MemoryService {
       throws IOException, InterruptedException {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     var configured = settings.current(crateId);
-    if (!"smart".equals(configured.getMemoryMode())) {
-      int count = "last-k".equals(configured.getMemoryMode()) ? configured.getMemoryLastK() : FULL_FETCH_CAP;
-      return newest(crateId, count);
-    }
+    if (!"smart".equals(configured.getMemoryMode())) return recallFor(crateId, query, limit, mode, null).entries();
     if (query == null || query.isBlank()) throw new IllegalArgumentException("query is required");
     var hits = index.search(new SearchIndex.SearchRequest(crateId, query, Math.min(limit * 3, 100), null, "chunk",
         mode == null || mode.isBlank() ? configuredMode(crateId) : mode)).hits();
@@ -278,15 +313,95 @@ public class MemoryService {
         .toList();
   }
 
+  public boolean sessionsEnabled(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return settings.current(crateId).isMemorySessionsEnabled();
+  }
+
   /** @return smart, last-k or full: what {@link #recall} returns for this crate */
   public String recallMode(UUID crateId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     return settings.current(crateId).getMemoryMode();
   }
 
-  /** The newest entries, newest first; the caller decides how many fit and in which order to show them. */
-  private List<Match> newest(UUID crateId, int count) {
-    return list(crateId, count, 0, true).entries().stream().map(entry -> new Match(entry, entry.content(), 0f)).toList();
+  /**
+   * Recall for every mode. In full and last-k mode the entries come from the log (of one session when sessions are
+   * on and an id is given) and, with the summary memory on, are the buffer behind the summary.
+   */
+  public Recalled recallFor(UUID crateId, String query, int limit, String mode, String sessionId)
+      throws IOException, InterruptedException {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    var configured = settings.current(crateId);
+    String memoryMode = configured.getMemoryMode();
+    if ("smart".equals(memoryMode))
+      return new Recalled(memoryMode, sessionId, null, null, recall(crateId, query, limit, mode));
+    boolean sessionsOn = configured.isMemorySessionsEnabled();
+    boolean scoped = sessionsOn && sessionId != null && !sessionId.isBlank();
+    String scope = scoped ? sessionId : "";
+    String summary = null;
+    Instant summaryUpdatedAt = null;
+    var filter = MemoryScope.filter(crateId, scoped, scope);
+    if (summaries.active(crateId)) {
+      // Whole-crate scope when sessions are on but no id was given: no summary belongs to that.
+      var snapshot = sessionsOn && !scoped ? null : summaries.snapshot(crateId, scope);
+      if (snapshot != null && snapshot.summary() != null) {
+        summary = snapshot.summary();
+        summaryUpdatedAt = snapshot.updatedAt();
+        if (snapshot.summarizedThrough() != null)
+          filter = filter.and("created_at > ?", java.sql.Timestamp.from(snapshot.summarizedThrough()));
+      }
+    }
+    int count = "last-k".equals(memoryMode) ? configured.getMemoryLastK() : FULL_FETCH_CAP;
+    List<Object> args = new ArrayList<>(filter.args());
+    args.add(count);
+    List<UUID> ids = jdbc.queryForList("select id from normalized_document where " + filter.sql()
+        + " order by created_at desc, id limit ?", UUID.class, args.toArray());
+    var found = byId(ids);
+    var matches = ids.stream().map(found::get).filter(java.util.Objects::nonNull)
+        .map(document -> new Match(entry(document), document.getBody(), 0f)).toList();
+    return new Recalled(memoryMode, scoped ? sessionId : null, summary, summaryUpdatedAt, matches);
+  }
+
+  /** The sessions of a memory crate, newest activity first, for the memory page. */
+  public List<SessionInfo> sessions(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    record Row(String id, long entries, Instant first, Instant last) {}
+    var rows = jdbc.query("select coalesce(memory_session_id, ''), count(*), min(created_at), max(created_at)"
+        + " from normalized_document where " + MemoryScope.ENTRY_FILTER
+        + " group by coalesce(memory_session_id, '') order by max(created_at) desc limit 500",
+        (rs, i) -> new Row(rs.getString(1), rs.getLong(2), rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), crateId);
+    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    List<SessionInfo> result = new ArrayList<>();
+    for (var row : rows) {
+      String scope = sessionsOn ? row.id() : "";
+      var snapshot = summaries.snapshot(crateId, scope);
+      boolean summarized = snapshot != null && snapshot.summary() != null;
+      long buffered = summarized ? summaries.bufferSize(crateId, sessionsOn, scope) : row.entries();
+      result.add(new SessionInfo(row.id(), row.entries(), row.first(), row.last(), summarized,
+          snapshot == null ? null : snapshot.updatedAt(), buffered, snapshot == null ? null : snapshot.error()));
+    }
+    return result;
+  }
+
+  /** The summary state of one session, or of the whole crate when sessions are off. */
+  public MemorySummaryService.Snapshot summary(UUID crateId, String sessionId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    return summaries.snapshot(crateId, sessionsOn ? (sessionId == null ? "" : sessionId) : "");
+  }
+
+  /** Gives entries that were restored from a backup the session column that their metadata already names. */
+  public void backfillSessions(UUID crateId) {
+    for (var row : jdbc.queryForList("select id, metadata_json from normalized_document where crate_id = ? and "
+        + "identity_uri like 'memory://%' and memory_session_id is null", crateId)) {
+      try {
+        var session = mapper.readTree((String) row.get("metadata_json")).path("sessionId");
+        if (session.isString() && !session.asString().isBlank())
+          jdbc.update("update normalized_document set memory_session_id = ? where id = ?", session.asString(), row.get("id"));
+      } catch (RuntimeException ignored) {
+        // An entry with unreadable metadata simply stays without a session.
+      }
+    }
   }
 
   private String configuredMode(UUID crateId) {

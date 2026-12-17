@@ -37,6 +37,9 @@ public class CratePortableService {
   private final SourceConfigurationCodec sourceCodec;
   private final IngestionConfigurationCodec jobCodec;
   private final RagSettingsService rag;
+  private tech.wenisch.contextcrate.memory.MemoryService memory;
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setMemory(tech.wenisch.contextcrate.memory.MemoryService memory) { this.memory = memory; }
   private final RuntimeProviderSettings providers;
   private final PipelineQueue queue;
   private final PropositionEvaluationRepository propositionEvaluations;private final ChunkPropositionRepository propositions;
@@ -274,6 +277,7 @@ public class CratePortableService {
       value.assignCrate(crateId); results.save(value);
     }
     restoreSettings(crateId, data);
+    if (memory != null && "MEMORY".equals(kind)) memory.backfillSessions(crateId);
     for (NormalizedDocument document : documents.findByCrateId(crateId))
       queue.publish(PipelineMessage.create(crateId, PipelineTypes.WorkStage.INDEX,
           IngestionService.payload(crateId, document.getRunId(), document.getId()),
@@ -349,6 +353,7 @@ public class CratePortableService {
     rag.updateFusion(crateId,r.path("fusionVectorWeight").asDouble(0.5));
     rag.updateHyde(crateId,r.path("hydeEnabled").asBoolean(false));
     rag.updateMemory(crateId,textOr(r,"memoryMode","smart"),r.path("memoryLastK").asInt(6));
+    rag.updateMemorySessions(crateId,r.path("memorySessionsEnabled").asBoolean(false));
     rag.updateAdaptiveRetrieval(crateId,r.path("adaptiveRetrievalEnabled").asBoolean(false));
     rag.updateGraphRag(crateId,r.path("graphExtractionEnabled").asBoolean(false),r.path("graphRetrievalEnabled").asBoolean(false),textOr(r,"graphSearchMode","auto"));
     rag.updateHierarchical(crateId,r.path("hierarchicalEnabled").asBoolean(false),r.path("hierarchicalTopK").asInt(RagSettingsService.DEFAULT_HIERARCHICAL_TOP_K));

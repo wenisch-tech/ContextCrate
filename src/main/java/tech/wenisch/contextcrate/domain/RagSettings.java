@@ -113,6 +113,9 @@ public class RagSettings {
   @Column(name="memory_mode",nullable=false,length=16) private String memoryMode="smart";
   @Column(name="memory_last_k",nullable=false) private int memoryLastK=6;
   public static final java.util.Set<String> MEMORY_MODES=java.util.Set.of("full","last-k","smart");
+  /** Memory crates: the agent is asked to pass a session id; the server creates one when it is missing. */
+  @Column(name="memory_sessions_enabled",nullable=false) private boolean memorySessionsEnabled;
+  public boolean isMemorySessionsEnabled(){return memorySessionsEnabled;} public void updateMemorySessions(boolean enabled){this.memorySessionsEnabled=enabled;}
   public String getMemoryMode(){return memoryMode;} public int getMemoryLastK(){return memoryLastK;}
   public void updateMemory(String mode,int lastK){
     if(mode==null||!MEMORY_MODES.contains(mode))throw new IllegalArgumentException("memory mode must be one of full, last-k, smart");

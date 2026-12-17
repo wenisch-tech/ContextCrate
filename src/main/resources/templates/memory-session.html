@@ -1,0 +1,40 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><head><th:block th:replace="~{fragments :: head('Memory session')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Memory session')}"></header><div th:replace="~{fragments :: elevation}"></div>
+<main class="ov">
+<div class="ov-wrap ov-page">
+  <nav class="ov-crumbs" aria-label="Breadcrumb"><a th:href="@{/crates/{id}/memory(id=${crate.id})}">Memory</a><span aria-hidden="true">/</span><span th:text="${sessionId.isEmpty() ? '(no session)' : sessionId}"></span></nav>
+  <div class="ov-phead"><div><h1><code th:text="${sessionId.isEmpty() ? '(no session)' : sessionId}"></code></h1><p><th:block th:text="${total}"></th:block> <th:block th:text="${total == 1 ? 'entry' : 'entries'}"></th:block>, newest first.</p></div></div>
+
+  <section class="ov-section" th:if="${summary != null}">
+    <div class="ov-title"><h2>Summary</h2><small class="ov-note" th:if="${summary.updatedAt != null}" th:text="|Updated ${summary.updatedAt}${summary.model != null ? ' by ' + summary.model : ''}|"></small></div>
+    <p class="ov-error" role="alert" th:if="${summary.error != null}" th:text="|The last update failed: ${summary.error}|"></p>
+    <div class="ov-panel" th:if="${!sections.empty}">
+      <div th:each="section:${sections}" class="mb-3"><h3 class="font-semibold" th:text="${section.title}"></h3>
+        <ul class="list-disc pl-5"><li th:each="item:${section.items}" th:text="${item}"></li></ul></div>
+      <p class="field-help">Condensed from the entries up to <time th:if="${summary.summarizedThrough != null}" th:datetime="${summary.summarizedThrough}" th:text="${summary.summarizedThrough}"></time>. Newer entries are still waiting to be folded in.</p>
+    </div>
+  </section>
+
+  <section class="ov-section">
+    <div class="ov-title"><h2>Entries</h2></div>
+    <div class="ov-panel ov-list"><table class="ov-table">
+      <thead><tr><th>Time</th><th>Role</th><th>Text</th></tr></thead>
+      <tbody>
+        <tr th:each="e:${entries}" th:classappend="${summary != null and summary.summarizedThrough != null and e.createdAt.isAfter(summary.summarizedThrough)} ? 'is-active'">
+          <td data-label="Time"><time th:datetime="${e.createdAt}" th:text="${e.createdAt}"></time></td>
+          <td data-label="Role" th:text="${e.role ?: '—'}"></td>
+          <td data-label="Text" class="ov-main"><span class="whitespace-pre-wrap" th:text="${#strings.abbreviate(e.content, 600)}"></span><small th:if="${!e.tags.empty}" th:text="${#strings.listJoin(e.tags, ', ')}"></small></td>
+        </tr>
+        <tr th:if="${entries.empty}"><td colspan="3" class="empty-state">No entries.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="field-help" th:if="${summary != null and summary.summarizedThrough != null}">Highlighted rows have not been folded into the summary yet.</p>
+    <div class="ov-actions mt-3">
+      <a class="ov-btn" th:if="${page > 0}" th:href="@{/crates/{crateId}/memory/session(crateId=${crate.id},id=${sessionId},page=${page - 1})}">Newer</a>
+      <a class="ov-btn" th:if="${hasNext}" th:href="@{/crates/{crateId}/memory/session(crateId=${crate.id},id=${sessionId},page=${page + 1})}">Older</a>
+    </div>
+  </section>
+</div></main></div>
+</body></html>

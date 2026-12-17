@@ -22,7 +22,7 @@ public class CratePurgeWorker {
   static final String[] TABLES = {"graph_community_member","graph_community","graph_entity_chunk","graph_edge","graph_entity","graph_build",
       "graph_chunk_relation","graph_chunk_entity","graph_chunk_extraction","extraction_result","content_hit","document_image","document_context","chunk_question","chunk_proposition",
       "proposition_evaluation","document_chunk","normalized_document","acquisition_record","source_item","pipeline_work_item","ingestion_run",
-      "ingestion_job","source","extraction_rule","evaluation_case","evaluation_golden_item","evaluation_ignore_rule","crate_evaluation_settings","audit_log","api_key",
+      "ingestion_job","source","extraction_rule","evaluation_case","evaluation_golden_item","evaluation_ignore_rule","crate_evaluation_settings","memory_session_summary","crate_memory_summary_settings","audit_log","api_key",
       "admin_elevation","crate_index_generation","crate_backend_settings","crate_rag_settings","crate_provider_settings","crate_member"};
 
   private final JdbcTemplate jdbc;

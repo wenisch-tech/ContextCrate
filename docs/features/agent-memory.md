@@ -59,6 +59,25 @@ Under **Settings → Memory** (owners) a crate chooses what `memory_recall` retu
 
 One turn is one stored entry. Output is capped at about 40,000 characters, and Full reads at most 1,000 entries; when more would be returned, the oldest are left out and the result says how many. Through the API: `PUT /api/v1/crates/{crateId}/settings/memory` with `memoryMode` (`smart`, `last-k`, `full`) and `memoryLastK`.
 
+## Sessions
+
+Switch on **Settings → Memory → Sessions** so that each conversation has its own identity. The tools tell the agent to pass `sessionId` in every call. If `memory_store` gets none, the server creates one (`sess-` and 12 characters), returns it as `sessionId` with `sessionCreated: true` and the instruction to send it with every further call of the conversation. `memory_recall` and `memory_list` accept `sessionId`; in Full and Last K mode recall then returns only that session (without it, the whole crate, with a reminder). Smart mode stores and shows the session but does not filter by it. With sessions off, a `sessionId` the agent sends is still stored.
+
+The **Memory** page of a memory crate lists the sessions (entries, first and last activity, summary state); a session shows its summary, the messages still waiting to be summarised and all entries. Entries stored before sessions existed appear as *(no session)*.
+
+## Summary memory
+
+Only for the modes **Full** and **Last K** (Smart searches anyway). Switch it on under **Settings → Memory**:
+
+1. The agent stores both sides of the conversation with `memory_store` (`role` `user` and `assistant`). Each stored entry is one message in the waiting buffer of its session (of the whole crate when sessions are off).
+2. When the buffer holds the configured number of messages (2 to 200, default 10), the server sends the current summary and the buffer to the summary model and asks for an update. This runs in the background and never delays or fails `memory_store`.
+3. The reply replaces the summary and the folded messages leave the buffer. If the model is down or does not return the required structure, the old summary and buffer stay and the next stored entry tries again; the Memory page shows the error.
+4. `memory_recall` returns the summary, then the messages since, oldest first. In Last K mode only the newest K buffered messages are shown, so keep the trigger at or below K.
+
+The summary is not prose. It always has the three sections `## Facts`, `## Decisions` and `## Open questions` as bullet lists, is limited to 4,000 characters and is written in the language of the conversation. The raw entries are never changed or deleted; `memory_list` and `memory_get` still return them. Summaries are per session.
+
+The summary model is chosen like the answer model: a shared answer model, or an own OpenAI-compatible endpoint with model, API key and timeout. Without either, the crate's answer model is used. The messages are sent to that model, so the crate's privacy notes apply to it as well. API: `PUT /api/v1/crates/{crateId}/settings/memory` with `sessionsEnabled` and `summary` (`enabled`, `triggerMessages`, `sharedModelId`, `baseUrl`, `model`, `apiKey`, `timeoutSeconds`); `GET` returns the same without the key. Summary settings are copied when a crate is duplicated but are not part of a backup bundle.
+
 ## Deleting
 
 `memory_forget` permanently deletes an entry, its chunks and its index records, and writes a `MEMORY_FORGET` audit

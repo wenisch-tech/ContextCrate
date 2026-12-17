@@ -65,22 +65,32 @@ public class McpMemoryTools implements McpToolSet {
     structured.put("id", stored.id().toString());
     structured.put("createdAt", stored.createdAt().toString());
     structured.put("indexed", stored.indexed());
-    return McpProtocol.toolResult("Stored entry " + stored.id() + "."
-        + (stored.indexed() ? "" : " It is still being indexed and can be recalled shortly."), structured);
+    String text = "Stored entry " + stored.id() + "."
+        + (stored.indexed() ? "" : " It is still being indexed and can be recalled shortly.");
+    if (stored.sessionId() != null) {
+      structured.put("sessionId", stored.sessionId());
+      structured.put("sessionCreated", stored.sessionCreated());
+      if (stored.sessionCreated())
+        text += " This conversation had no session, so session " + stored.sessionId() + " was created. Pass \"sessionId\": \""
+            + stored.sessionId() + "\" in every further memory call of this conversation.";
+    }
+    return McpProtocol.toolResult(text, structured);
   }
 
   private Map<String, Object> recall(Crate crate, JsonNode arguments) throws Exception {
     String mode = memory.recallMode(crate.getId());
     boolean smart = "smart".equals(mode);
+    String sessionId = text(arguments, "sessionId");
     String query = text(arguments, "query");
     if (smart && (query == null || query.isBlank()))
       return McpProtocol.toolFailure("The \"query\" argument is required and must not be empty.");
     int limit = bounded(integer(arguments, "limit", McpTools.SEARCH_DEFAULT_LIMIT), 1, McpTools.SEARCH_MAX_LIMIT);
-    var matches = memory.recall(crate.getId(), query, limit, text(arguments, "mode"));
-    if (matches.isEmpty())
+    var recalled = memory.recallFor(crate.getId(), query, limit, text(arguments, "mode"), sessionId);
+    var matches = recalled.entries();
+    if (matches.isEmpty() && recalled.summary() == null)
       return McpProtocol.toolResult(smart ? "No memory entry matched \"" + query + "\"." : "Memory is empty.",
           Map.of("hits", List.of()));
-    if (!smart) return recent(matches, mode);
+    if (!smart) return recent(recalled, mode, memory.sessionsEnabled(crate.getId()) && sessionId == null);
 
     StringBuilder rendered = new StringBuilder("Showing the " + matches.size() + " most relevant entries. "
         + DATA_NOTICE + "\n");
@@ -109,7 +119,8 @@ public class McpMemoryTools implements McpToolSet {
   }
 
   /** Full and last-k recall: the newest entries that fit the budget, shown oldest first. */
-  private Map<String, Object> recent(List<MemoryService.Match> newestFirst, String mode) {
+  private Map<String, Object> recent(MemoryService.Recalled recalled, String mode, boolean missingSession) {
+    var newestFirst = recalled.entries();
     List<MemoryService.Match> kept = new ArrayList<>();
     int remaining = McpTools.SEARCH_CHARACTER_BUDGET;
     for (var match : newestFirst) {
@@ -120,8 +131,15 @@ public class McpMemoryTools implements McpToolSet {
     }
     int omitted = newestFirst.size() - kept.size();
     java.util.Collections.reverse(kept);
-    StringBuilder rendered = new StringBuilder(("last-k".equals(mode) ? "The last " : "All ") + kept.size()
-        + " entries, oldest first. " + DATA_NOTICE + "\n");
+    StringBuilder rendered = new StringBuilder();
+    if (recalled.summary() != null)
+      rendered.append("Summary of the earlier conversation (condensed, not verbatim; updated ")
+          .append(recalled.summaryUpdatedAt()).append("):\n").append(recalled.summary()).append("\n\n");
+    rendered.append(recalled.summary() != null ? "Entries since the summary, " : ("last-k".equals(mode) ? "The last " : "All "))
+        .append(kept.size()).append(" entries, oldest first. ").append(DATA_NOTICE).append('\n');
+    if (missingSession)
+      rendered.append("(No sessionId was given, so entries of all sessions are shown. Pass the sessionId that memory_store "
+          + "returned to see only this conversation.)\n");
     if (omitted > 0)
       rendered.append("(Character budget reached; the ").append(omitted).append(" oldest entries were omitted.)\n");
     List<Map<String, Object>> structured = new ArrayList<>();
@@ -136,6 +154,8 @@ public class McpMemoryTools implements McpToolSet {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("hits", structured);
     payload.put("omitted", omitted);
+    if (recalled.summary() != null) payload.put("summary", recalled.summary());
+    if (recalled.sessionId() != null) payload.put("sessionId", recalled.sessionId());
     return McpProtocol.toolResult(rendered.toString(), payload);
   }
 
@@ -154,7 +174,9 @@ public class McpMemoryTools implements McpToolSet {
     String order = text(arguments, "order");
     if (order != null && !order.equals("newest") && !order.equals("oldest"))
       return McpProtocol.toolFailure("The \"order\" argument must be newest or oldest.");
-    var page = memory.list(crate.getId(), limit, offset, !"oldest".equals(order));
+    String sessionId = text(arguments, "sessionId");
+    var page = memory.list(crate.getId(), limit, offset, !"oldest".equals(order),
+        sessionId == null || sessionId.isBlank() ? null : sessionId);
 
     StringBuilder rendered = new StringBuilder("Memory holds " + page.total() + " entries. Showing "
         + page.entries().size() + " of them. " + DATA_NOTICE + "\n");

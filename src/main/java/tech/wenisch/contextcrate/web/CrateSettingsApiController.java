@@ -104,12 +104,32 @@ public class CrateSettingsApiController {
   public record FeedbackSettingsRequest(boolean enabled,Integer linkTtlHours,boolean retrievalEnabled,Integer maxPerDocument,boolean enrichmentEnabled,Integer intervalHours,Integer minQuality,Integer minRelevance,Boolean requiresApproval){}
   /** Memory crates: what memory_recall returns. Takes effect immediately. */
   @PutMapping("/memory")
-  public RagSettings updateMemory(@PathVariable UUID crateId,@RequestBody MemorySettingsRequest r){
+  public MemorySettingsView updateMemory(@PathVariable UUID crateId,@RequestBody MemorySettingsRequest r){
     access.requireMutable(crateId,CrateMember.Role.OWNER);
     var c=rag.current(crateId);
-    return rag.updateMemory(crateId,r.memoryMode()==null?c.getMemoryMode():r.memoryMode(),r.memoryLastK()==null?c.getMemoryLastK():r.memoryLastK());
+    rag.updateMemory(crateId,r.memoryMode()==null?c.getMemoryMode():r.memoryMode(),r.memoryLastK()==null?c.getMemoryLastK():r.memoryLastK());
+    if(r.sessionsEnabled()!=null)rag.updateMemorySessions(crateId,r.sessionsEnabled());
+    var s=r.summary();
+    if(s!=null){
+      var cur=memorySummary.current(crateId);
+      memorySummary.update(crateId,s.enabled()==null?cur.isEnabled():s.enabled(),s.triggerMessages()==null?cur.getTriggerMessages():s.triggerMessages());
+      if(s.sharedModelId()!=null||s.baseUrl()!=null||s.model()!=null||s.apiKey()!=null||s.timeoutSeconds()!=null){
+        boolean own=s.sharedModelId()==null&&(s.baseUrl()!=null||s.model()!=null||cur.getSharedModelId()==null);
+        UUID shared=s.sharedModelId()!=null?s.sharedModelId():own?null:cur.getSharedModelId();
+        memorySummary.updateModel(crateId,shared,s.baseUrl()!=null?s.baseUrl():cur.getBaseUrl(),s.model()!=null?s.model():cur.getModel(),s.apiKey(),s.timeoutSeconds()==null?cur.getTimeoutSeconds():s.timeoutSeconds());
+      }
+    }
+    return memoryView(crateId);
   }
-  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK){}
+  @GetMapping("/memory")
+  public MemorySettingsView memory(@PathVariable UUID crateId){access.require(crateId,CrateMember.Role.VIEWER);return memoryView(crateId);}
+  private MemorySettingsView memoryView(UUID crateId){var c=rag.current(crateId);return new MemorySettingsView(c.getMemoryMode(),c.getMemoryLastK(),c.isMemorySessionsEnabled(),memorySummary.view(crateId));}
+  private tech.wenisch.contextcrate.memory.MemorySummarySettingsService memorySummary;
+  @org.springframework.beans.factory.annotation.Autowired void setMemorySummary(tech.wenisch.contextcrate.memory.MemorySummarySettingsService value){this.memorySummary=value;}
+  /** The summary memory settings of a request; null fields keep the stored value. The API key is write-only. */
+  public record MemorySummaryRequest(Boolean enabled,Integer triggerMessages,UUID sharedModelId,String baseUrl,String model,String apiKey,Integer timeoutSeconds){}
+  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Boolean sessionsEnabled,MemorySummaryRequest summary){}
+  public record MemorySettingsView(String memoryMode,int memoryLastK,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary){}
   /** Answer feedback: ratings, feedback-weighted retrieval and periodic enrichment. Takes effect immediately. */
   @PutMapping("/rag/feedback")
   public RagSettings updateFeedback(@PathVariable UUID crateId,@RequestBody FeedbackSettingsRequest r){
