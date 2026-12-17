@@ -12,6 +12,10 @@
         <p><th:block th:text="${job.name}"></th:block>, started <time th:datetime="${run.startedAt}" th:text="${run.startedAt}"></time><th:block th:text="${run.finishedAt != null ? ', took ' + duration : ', running for ' + duration}"></th:block>.</p>
       </div>
       <div class="ov-actions">
+        <th:block th:if="${(s == 'RUNNING' or s == 'PAUSED') and crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).EDITOR)}">
+          <form method="post" th:action="@{/crates/{crateId}/runs/{id}/{act}(crateId=${crate.id},id=${run.id},act=${s == 'RUNNING' ? 'pause' : 'resume'})}"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="ov-btn" th:text="${s == 'RUNNING' ? 'Pause' : 'Resume'}"></button></form>
+          <form method="post" th:action="@{/crates/{crateId}/runs/{id}/cancel(crateId=${crate.id},id=${run.id})}" onsubmit="return confirm('Stop this ingestion run?')"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="ov-btn"><i data-lucide="square" class="size-4"></i>Stop run</button></form>
+        </th:block>
         <a class="ov-btn" th:classappend="${s != 'FAILED'} ? 'ov-btn-primary'" th:href="@{/crates/{id}/documents(id=${crate.id},sourceId=${source.id})}"><i data-lucide="files" class="size-4"></i>Documents</a>
         <a class="ov-btn" th:classappend="${s == 'FAILED'} ? 'ov-btn-primary'" th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).EDITOR)}" th:href="@{/crates/{crateId}/sources/{sourceId}/edit(crateId=${crate.id},sourceId=${source.id})}">Check source settings</a>
       </div>

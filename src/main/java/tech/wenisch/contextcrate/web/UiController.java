@@ -461,6 +461,18 @@ public class UiController {
     return "redirect:/crates/" + crateId;
   }
 
+  @PostMapping("/runs/{id}/{action:pause|resume|cancel}")
+  String runAction(@PathVariable UUID crateId, @PathVariable UUID id,
+      @PathVariable String action) {
+    access.requireMutable(crateId, CrateMember.Role.EDITOR);
+    ingestion.status(crateId, id, switch (action) {
+      case "pause" -> tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.PAUSED;
+      case "resume" -> tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.RUNNING;
+      default -> tech.wenisch.contextcrate.domain.PipelineTypes.RunStatus.CANCELLED;
+    });
+    return "redirect:/crates/" + crateId + "/runs/" + id;
+  }
+
   @GetMapping("/runs/{id}")
   String runDetails(@PathVariable UUID crateId,@PathVariable UUID id, Model model) throws Exception {
     var run = ingestion.requireRun(crateId,id);
