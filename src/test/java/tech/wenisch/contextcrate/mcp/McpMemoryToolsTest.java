@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -28,6 +28,7 @@ class McpMemoryToolsTest {
   @BeforeEach
   void setUp() {
     when(resolver.resolveMemory(crate.getId())).thenReturn(crate);
+    when(memory.recallMode(crate.getId())).thenReturn("smart");
   }
 
   private Map<String, Object> call(String name, String arguments) throws Exception {
@@ -48,7 +49,30 @@ class McpMemoryToolsTest {
     assertThat(call("memory_recall", "{}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
     assertThat(call("memory_store", "{\"content\":\"x\",\"tags\":\"ops\"}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
     assertThat(call("memory_list", "{\"order\":\"random\"}").get(McpProtocol.IS_ERROR)).isEqualTo(true);
-    verifyNoInteractions(memory);
+    verify(memory, never()).recall(any(), any(), anyInt(), any());
+  }
+
+  @Test
+  void lastKRecallNeedsNoQueryAndShowsOldestFirst() throws Exception {
+    when(memory.recallMode(crate.getId())).thenReturn("last-k");
+    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of(match("newer"), match("older")));
+
+    String rendered = text(call("memory_recall", "{}"));
+
+    assertThat(rendered).startsWith("The last 2 entries, oldest first.");
+    assertThat(rendered.indexOf("older")).isLessThan(rendered.indexOf("newer"));
+  }
+
+  @Test
+  void fullRecallDropsTheOldestEntriesWhenOverBudget() throws Exception {
+    when(memory.recallMode(crate.getId())).thenReturn("full");
+    String big = "b".repeat(15_000);
+    when(memory.recall(any(), any(), anyInt(), any())).thenReturn(List.of(match("c" + big), match("b" + big), match("a" + big)));
+
+    String rendered = text(call("memory_recall", "{}"));
+
+    assertThat(rendered).contains("1 oldest entries were omitted").contains("[1]").contains("[2]").doesNotContain("[3]");
+    assertThat(rendered.indexOf("b" + "b".repeat(10))).isLessThan(rendered.indexOf("c" + "b".repeat(10)));
   }
 
   @Test

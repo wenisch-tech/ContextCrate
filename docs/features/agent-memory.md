@@ -47,6 +47,18 @@ to 1,500 characters is one chunk; a longer one is split with 200 characters of o
 | `contextcrate.memory.max-entry-characters` | `64000` | Longer entries are rejected. |
 | `contextcrate.memory.store-wait-ms` | `10000` | How long `memory_store` waits for indexing. |
 
+## Memory mode
+
+Under **Settings → Memory** (owners) a crate chooses what `memory_recall` returns. Storing, `memory_list`, `memory_get` and `memory_forget` do not change.
+
+| Mode | `memory_recall` returns |
+| --- | --- |
+| Smart (default) | The best matches for the `query`, ranked by relevance. Not exhaustive. |
+| Last K turns | The newest K entries (K from 1 to 100, default 6), oldest first. The query is optional and ignored. |
+| Full | Every stored entry, oldest first. The query is optional and ignored. |
+
+One turn is one stored entry. Output is capped at about 40,000 characters, and Full reads at most 1,000 entries; when more would be returned, the oldest are left out and the result says how many. Through the API: `PUT /api/v1/crates/{crateId}/settings/memory` with `memoryMode` (`smart`, `last-k`, `full`) and `memoryLastK`.
+
 ## Deleting
 
 `memory_forget` permanently deletes an entry, its chunks and its index records, and writes a `MEMORY_FORGET` audit

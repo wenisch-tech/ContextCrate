@@ -7,6 +7,8 @@
   <div class="alert-success mb-4" role="status" th:if="${param.saved != null or param.providersSaved != null}">Settings saved.</div>
   <div class="alert-info mb-4" role="status" th:if="${param.systemPromptSaved != null}">System prompt saved.</div>
   <div class="alert-error mb-4" role="alert" th:if="${param.systemPromptError != null}" th:text="${param.systemPromptError[0]}"></div>
+  <div class="alert-info mb-4" role="status" th:if="${param.memorySaved != null}">Memory settings saved.</div>
+  <div class="alert-error mb-4" role="alert" th:if="${param.memoryError != null}" th:text="${param.memoryError[0]}"></div>
   <div class="alert-info mb-4" role="status" th:if="${param.rebuildScheduled != null}">A new index generation was scheduled. The current generation remains active until rebuilding succeeds.</div>
 
   <div class="settings-layout" x-data="{active:'general'}" x-init="const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)active=e.target.id}),{rootMargin:'-15% 0px -70% 0px'});$root.querySelectorAll('section[id]').forEach(s=>io.observe(s))">
@@ -16,6 +18,7 @@
       <a href="#backends" :class="{'active':active==='backends'}" th:if="${backends != null}">Storage &amp; search</a>
       <a href="#delete" :class="{'active':active==='delete'}">Delete crate</a>
       <p class="settings-nav__group">Retrieval &amp; answers</p>
+      <a href="#memory" :class="{'active':active==='memory'}" th:if="${crate.kind.name() == 'MEMORY'}">Memory</a>
       <a href="#retrieval" :class="{'active':active==='retrieval'}">Retrieval</a>
       <a href="#context-header" :class="{'active':active==='context-header'}">Chunk headers</a>
       <a href="#query-transformation" :class="{'active':active==='query-transformation'}">Query transformation</a>
@@ -269,6 +272,33 @@
           <span class="badge-warn shrink-0" x-show="dirty" x-cloak>Unsaved changes</span>
           <button class="btn-primary shrink-0" type="submit">Save retrieval settings</button>
         </div>
+      </form>
+
+      <!-- Memory mode -->
+      <form method="post" th:if="${crate.kind.name() == 'MEMORY'}" th:action="@{/crates/{id}/settings/memory(id=${crate.id})}" x-data="{dirty:false,mode:'smart'}" x-init="mode=$el.querySelector('#memory-mode').value" @input="dirty=true" @change="dirty=true;mode=$el.querySelector('#memory-mode').value">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <section id="memory" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Memory</h2><p class="settings-hint">What an agent gets back when it recalls from this memory. Storing, browsing and forgetting are not affected.</p></div></div>
+          <div class="panel-body space-y-4">
+            <div class="field">
+              <label class="field-label" for="memory-mode">Memory mode</label>
+              <select class="input" id="memory-mode" name="memoryMode">
+                <option value="smart" th:selected="${rag.memoryMode == 'smart'}">Smart: the best matches for the question</option>
+                <option value="last-k" th:selected="${rag.memoryMode == 'last-k'}">Last K turns: only the newest entries</option>
+                <option value="full" th:selected="${rag.memoryMode == 'full'}">Full: everything stored</option>
+              </select>
+              <p class="field-help" x-show="mode==='smart'">Searches the memory and returns the most relevant entries, ranked by relevance. Not exhaustive.</p>
+              <p class="field-help" x-show="mode==='last-k'" x-cloak>Ignores the question and returns the newest K entries, oldest first, like a transcript.</p>
+              <p class="field-help" x-show="mode==='full'" x-cloak>Ignores the question and returns every entry, oldest first. Output is capped at about 40,000 characters; when a memory is larger, the oldest entries are left out.</p>
+            </div>
+            <div class="field" x-show="mode==='last-k'" x-cloak>
+              <label class="field-label" for="memory-last-k">Number of entries (K)</label>
+              <input class="input" id="memory-last-k" name="memoryLastK" type="number" min="1" max="100" th:value="${rag.memoryLastK}">
+              <p class="field-help">Between 1 and 100. One entry is one stored message.</p>
+            </div>
+          </div>
+          <div class="panel-footer"><span class="badge-warn" x-show="dirty" x-cloak>Unsaved changes</span><button class="btn-primary ml-auto">Save memory settings</button></div>
+        </section>
       </form>
 
       <!-- System prompt -->

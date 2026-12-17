@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Memory mode** for Agent Memory crates (Settings → Memory, or `PUT /api/v1/crates/{id}/settings/memory`): *Smart* (default, as before) returns the best matches, *Last K turns* returns only the newest K entries (default 6, 1 to 100) and *Full* returns everything stored. In the last two, `memory_recall` needs no query and shows entries oldest first.
 - **Ingestion jobs** are now set up in guided steps with every option explained, a schedule you can pick (manual, hourly, daily, weekly or cron) and a review before saving. Git, S3 and Nextcloud jobs show all supported **file types** with icons; all are on and each can be switched off (`excludedTypes` in the API). Settings that had no effect are no longer shown; stored values are kept. Fixed: "Respect robots.txt" could not be switched off.
 - **Changed: local models are no longer downloaded automatically.** A crate owner downloads the embedding or reranking model under Settings after confirming it, and the download runs in the background. Until the embedding model is there, search and chat match words only. Installations that already have the model keep working; new ones have to download it once or provide an offline bundle.
 - Fixed: with the built-in Lucene index, a search without a type filter (including "Inside content" on the Documents page) never matched by meaning.

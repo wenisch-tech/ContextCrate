@@ -109,6 +109,15 @@ public class RagSettings {
   /** Memory crates: how an entry is turned into the records to save. */
   @Column(name="memory_strategy",nullable=false,length=32) private String memoryStrategy="raw";
   public String getMemoryStrategy(){return memoryStrategy;}
+  /** Memory crates: what memory_recall returns: all entries (full), the newest K (last-k) or the best matches (smart). */
+  @Column(name="memory_mode",nullable=false,length=16) private String memoryMode="smart";
+  @Column(name="memory_last_k",nullable=false) private int memoryLastK=6;
+  public static final java.util.Set<String> MEMORY_MODES=java.util.Set.of("full","last-k","smart");
+  public String getMemoryMode(){return memoryMode;} public int getMemoryLastK(){return memoryLastK;}
+  public void updateMemory(String mode,int lastK){
+    if(mode==null||!MEMORY_MODES.contains(mode))throw new IllegalArgumentException("memory mode must be one of full, last-k, smart");
+    this.memoryMode=mode;this.memoryLastK=Math.max(1,Math.min(lastK,100));
+  }
   protected RagSettings() {}
   public RagSettings(boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(CrateIds.LEGACY,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }
   public RagSettings(java.util.UUID crateId,boolean strictGrounding, boolean allowClientHistory, boolean inlineCitations, boolean structuredSources, boolean gradingEnabled, boolean answerVerificationEnabled, String answerVerificationFailureAction, String retrievalMode, int sourceLimit) { this(crateId,strictGrounding,allowClientHistory,inlineCitations,structuredSources,gradingEnabled,answerVerificationEnabled,answerVerificationFailureAction,retrievalMode,"standard","fail-indexing",sourceLimit); }

@@ -102,6 +102,14 @@ public class CrateSettingsApiController {
     return providers(crateId);
   }
   public record FeedbackSettingsRequest(boolean enabled,Integer linkTtlHours,boolean retrievalEnabled,Integer maxPerDocument,boolean enrichmentEnabled,Integer intervalHours,Integer minQuality,Integer minRelevance,Boolean requiresApproval){}
+  /** Memory crates: what memory_recall returns. Takes effect immediately. */
+  @PutMapping("/memory")
+  public RagSettings updateMemory(@PathVariable UUID crateId,@RequestBody MemorySettingsRequest r){
+    access.requireMutable(crateId,CrateMember.Role.OWNER);
+    var c=rag.current(crateId);
+    return rag.updateMemory(crateId,r.memoryMode()==null?c.getMemoryMode():r.memoryMode(),r.memoryLastK()==null?c.getMemoryLastK():r.memoryLastK());
+  }
+  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK){}
   /** Answer feedback: ratings, feedback-weighted retrieval and periodic enrichment. Takes effect immediately. */
   @PutMapping("/rag/feedback")
   public RagSettings updateFeedback(@PathVariable UUID crateId,@RequestBody FeedbackSettingsRequest r){

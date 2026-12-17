@@ -56,6 +56,8 @@ public class MemoryService {
   /** Above crawl indexing, so that a waiting store call is not stuck behind a large ingestion run. */
   private static final int INDEX_PRIORITY = 100;
   private static final long POLL_MS = 100;
+  /** The most entries that recall in full mode reads. */
+  static final int FULL_FETCH_CAP = 1_000;
 
   /** @param clientTimestamp the client's own time of the entry, kept as metadata */
   public record StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
@@ -255,6 +257,11 @@ public class MemoryService {
   public List<Match> recall(UUID crateId, String query, int limit, String mode)
       throws IOException, InterruptedException {
     requireMemory(crateId, CrateMember.Role.VIEWER);
+    var configured = settings.current(crateId);
+    if (!"smart".equals(configured.getMemoryMode())) {
+      int count = "last-k".equals(configured.getMemoryMode()) ? configured.getMemoryLastK() : FULL_FETCH_CAP;
+      return newest(crateId, count);
+    }
     if (query == null || query.isBlank()) throw new IllegalArgumentException("query is required");
     var hits = index.search(new SearchIndex.SearchRequest(crateId, query, Math.min(limit * 3, 100), null, "chunk",
         mode == null || mode.isBlank() ? configuredMode(crateId) : mode)).hits();
@@ -269,6 +276,17 @@ public class MemoryService {
         .map(hit -> new Match(entry(found.get(hit.documentId())),
             hit.content() == null ? hit.snippet() : hit.content(), hit.score()))
         .toList();
+  }
+
+  /** @return smart, last-k or full: what {@link #recall} returns for this crate */
+  public String recallMode(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return settings.current(crateId).getMemoryMode();
+  }
+
+  /** The newest entries, newest first; the caller decides how many fit and in which order to show them. */
+  private List<Match> newest(UUID crateId, int count) {
+    return list(crateId, count, 0, true).entries().stream().map(entry -> new Match(entry, entry.content(), 0f)).toList();
   }
 
   private String configuredMode(UUID crateId) {

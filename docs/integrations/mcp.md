@@ -143,7 +143,7 @@ with an error. The document endpoints never list these tools.
 | Tool | Role | Arguments | Returns |
 | --- | --- | --- | --- |
 | `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp` | `id`, `createdAt`, `indexed` |
-| `memory_recall` | Viewer | `query` (required), `limit` (8, max 25), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers |
+| `memory_recall` | Viewer | `query` (required in smart mode, ignored in the others), `limit` (8, max 25, smart mode only), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers |
 | `memory_get` | Viewer | `id` | The whole entry with its metadata |
 | `memory_list` | Viewer | `limit` (25, max 200), `offset`, `order` (`newest`, `oldest`) | `id`, `createdAt`, first 200 characters, and the true total |
 | `memory_forget` | Editor | `id` | Confirmation |

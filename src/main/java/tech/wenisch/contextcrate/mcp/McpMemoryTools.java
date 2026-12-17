@@ -70,13 +70,17 @@ public class McpMemoryTools implements McpToolSet {
   }
 
   private Map<String, Object> recall(Crate crate, JsonNode arguments) throws Exception {
+    String mode = memory.recallMode(crate.getId());
+    boolean smart = "smart".equals(mode);
     String query = text(arguments, "query");
-    if (query == null || query.isBlank())
+    if (smart && (query == null || query.isBlank()))
       return McpProtocol.toolFailure("The \"query\" argument is required and must not be empty.");
     int limit = bounded(integer(arguments, "limit", McpTools.SEARCH_DEFAULT_LIMIT), 1, McpTools.SEARCH_MAX_LIMIT);
     var matches = memory.recall(crate.getId(), query, limit, text(arguments, "mode"));
     if (matches.isEmpty())
-      return McpProtocol.toolResult("No memory entry matched \"" + query + "\".", Map.of("hits", List.of()));
+      return McpProtocol.toolResult(smart ? "No memory entry matched \"" + query + "\"." : "Memory is empty.",
+          Map.of("hits", List.of()));
+    if (!smart) return recent(matches, mode);
 
     StringBuilder rendered = new StringBuilder("Showing the " + matches.size() + " most relevant entries. "
         + DATA_NOTICE + "\n");
@@ -102,6 +106,37 @@ public class McpMemoryTools implements McpToolSet {
       }
     }
     return McpProtocol.toolResult(rendered.toString(), Map.of("hits", structured));
+  }
+
+  /** Full and last-k recall: the newest entries that fit the budget, shown oldest first. */
+  private Map<String, Object> recent(List<MemoryService.Match> newestFirst, String mode) {
+    List<MemoryService.Match> kept = new ArrayList<>();
+    int remaining = McpTools.SEARCH_CHARACTER_BUDGET;
+    for (var match : newestFirst) {
+      int length = match.entry().content().length();
+      if (!kept.isEmpty() && length > remaining) break;
+      remaining -= length;
+      kept.add(match);
+    }
+    int omitted = newestFirst.size() - kept.size();
+    java.util.Collections.reverse(kept);
+    StringBuilder rendered = new StringBuilder(("last-k".equals(mode) ? "The last " : "All ") + kept.size()
+        + " entries, oldest first. " + DATA_NOTICE + "\n");
+    if (omitted > 0)
+      rendered.append("(Character budget reached; the ").append(omitted).append(" oldest entries were omitted.)\n");
+    List<Map<String, Object>> structured = new ArrayList<>();
+    for (var match : kept) {
+      rendered.append("\n[").append(structured.size() + 1).append("] ").append(header(match.entry())).append('\n')
+          .append(match.entry().content()).append('\n');
+      Map<String, Object> hit = metadata(match.entry());
+      hit.put("citation", structured.size() + 1);
+      hit.put("content", match.entry().content());
+      structured.add(hit);
+    }
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("hits", structured);
+    payload.put("omitted", omitted);
+    return McpProtocol.toolResult(rendered.toString(), payload);
   }
 
   private Map<String, Object> get(Crate crate, JsonNode arguments) {

@@ -831,6 +831,18 @@ public class UiController {
     return "redirect:/crates/" + crateId + "/settings?generalSaved";
   }
 
+  @PostMapping("/settings/memory")
+  String saveMemorySettings(@PathVariable UUID crateId, @RequestParam(defaultValue = "smart") String memoryMode,
+      @RequestParam(defaultValue = "6") int memoryLastK) {
+    access.requireMutable(crateId, CrateMember.Role.OWNER);
+    try {
+      ragSettings.updateMemory(crateId, memoryMode, memoryLastK);
+    } catch (IllegalArgumentException e) {
+      return "redirect:/crates/" + crateId + "/settings?memoryError=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8) + "#memory";
+    }
+    return "redirect:/crates/" + crateId + "/settings?memorySaved#memory";
+  }
+
   @PostMapping("/settings/system-prompt")
   String saveSystemPrompt(@PathVariable UUID crateId, @RequestParam(defaultValue = "") String systemPrompt) {
     try {

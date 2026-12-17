@@ -95,6 +95,7 @@ public class RagSettingsService {
     var value=current(crateId);value.updateGraphExtractionMaxTokens(tokens);return settings.save(value);
   }
   @Transactional public RagSettings updateAdaptiveRetrieval(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateAdaptiveRetrieval(enabled);return settings.save(value);}
+  @Transactional public RagSettings updateMemory(java.util.UUID crateId,String mode,int lastK){var value=current(crateId);value.updateMemory(mode,lastK);return settings.save(value);}
   @Transactional public RagSettings updateHyde(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateHyde(enabled);return settings.save(value);}
   @Transactional public RagSettings updateImages(java.util.UUID crateId,boolean indexing,boolean description,java.util.UUID visionModelId,int maxPerRun,int maxBytes,int minSize,String skipPatterns){
     var value=current(crateId);
