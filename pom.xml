@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
     <groupId>tech.wenisch</groupId>
@@ -21,10 +21,10 @@
         <treesitter.version>0.26.6</treesitter.version>
         <jsoup.version>1.24.1</jsoup.version>
         <lucene.version>10.6.1</lucene.version>
-        <playwright.version>1.65.2</playwright.version>
-        <aws.version>2.60.2</aws.version>
+        <playwright.version>1.66.1</playwright.version>
+        <aws.version>2.61.4</aws.version>
         <tika.version>3.4.0</tika.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <djl.version>0.41.0</djl.version>
         <jgit.version>7.8.1.202611041320-r</jgit.version>
@@ -35,8 +35,8 @@
         <rabbitmq-client.version>5.38.0</rabbitmq-client.version>
         <!-- Overrides spring-boot-dependencies' tomcat.version (11.0.27). -->
         <tomcat.version>11.0.30</tomcat.version>
-        <mcp.version>2.1.0</mcp.version>
-        <mcp.sdk.version>2.2.0</mcp.sdk.version>
+        <mcp.version>2.1.1</mcp.version>
+        <mcp.sdk.version>2.2.1</mcp.sdk.version>
         <jackson-bom.version>3.3.0</jackson-bom.version>
         <jackson-2-bom.version>2.23.0</jackson-2-bom.version>
         <netty.version>4.2.21.Final</netty.version>
