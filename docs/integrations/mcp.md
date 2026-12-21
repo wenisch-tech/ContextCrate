@@ -5,7 +5,8 @@ application can retrieve from a crate on its own — the model decides when to s
 it found. LiteLLM and Open WebUI both support the Streamable HTTP transport natively.
 
 For a plain OpenAI-compatible chat endpoint instead — fewer tools, but works with any OpenAI client
-— see [OpenAI-compatible API](openai.md).
+— see [OpenAI-compatible API](openai.md). That endpoint can also be used by clients that bring their own
+tools, once the crate allows it (see [Tool calling](openai.md#tool-calling)).
 
 ## Endpoints
 

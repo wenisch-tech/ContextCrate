@@ -51,6 +51,7 @@ public class RagSettingsService {
   @Transactional public RagSettings updateFusion(java.util.UUID crateId,double vectorWeight){
     if(Double.isNaN(vectorWeight)||vectorWeight<0||vectorWeight>1)throw new IllegalArgumentException("fusion vector weight must be between 0 and 1");
     var value=current(crateId);value.updateFusionVectorWeight(vectorWeight);return settings.save(value);}
+  @Transactional public RagSettings updateAllowClientTools(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateAllowClientTools(enabled);return settings.save(value);}
   @Transactional public RagSettings updateIncludeImages(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateIncludeImages(enabled);return settings.save(value);}
   @Transactional public RagSettings updateSendImages(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateSendImages(enabled);return settings.save(value);}
   @Transactional public RagSettings updateLlmRerank(java.util.UUID crateId,boolean enabled,int topN){var value=current(crateId);value.updateLlmRerank(enabled,topN);return settings.save(value);}

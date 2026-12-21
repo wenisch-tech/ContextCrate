@@ -11,6 +11,7 @@ import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
 
 @Component
 public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider {
+  private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(OpenAiCompatibleAnswerProvider.class);
   private final RuntimeProviderSettings settings;
   private final ObjectMapper mapper;
   private final HttpClient client;
@@ -52,6 +53,32 @@ public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider 
     if(response.statusCode()/100!=2){httpError(response.statusCode());throw new IllegalStateException("Answer provider returned HTTP "+response.statusCode());}
     try(var lines=response.body()) { lines.filter(line->line.startsWith("data:")).map(line->line.substring(5).trim()).takeWhile(data->!data.equals("[DONE]")).forEach(data->{try{var text=mapper.readTree(data).path("choices").path(0).path("delta").path("content");if(!text.isMissingNode()&&!text.isNull())delta.accept(text.asText());}catch(Exception e){throw new IllegalStateException("Invalid streaming response from answer provider",e);}}); }
   }
+  @Override public ToolCompletion completeWithTools(List<Message> leading, List<Map<String,Object>> conversation, List<Object> tools, Object toolChoice, Boolean parallelToolCalls) throws Exception {
+    if (!available()) throw new IllegalStateException("Answer generation is not configured");
+    var c=settings.effectiveAnswer();
+    List<Map<String,Object>> wire=new ArrayList<>(wire(leading));
+    wire.addAll(conversation);
+    Map<String,Object> body=new LinkedHashMap<>();
+    body.put("model",c.model());body.put("stream",false);body.put("temperature",c.temperature());body.put("max_tokens",c.maxOutputTokens());body.put("messages",wire);
+    if(tools!=null&&!tools.isEmpty())body.put("tools",tools);
+    if(toolChoice!=null)body.put("tool_choice",toolChoice);
+    if(parallelToolCalls!=null)body.put("parallel_tool_calls",parallelToolCalls);
+    var response=client.send(request(c).POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
+    if(response.statusCode()/100!=2){
+      httpError(response.statusCode());
+      // The body usually says why (for example that the model has no function calling); it is for the operator's log, not for the client.
+      log.warn("Answer provider rejected a tool request with HTTP {}: {}",response.statusCode(),abbreviate(response.body()));
+      throw new ProviderHttpException(response.statusCode());
+    }
+    var choice=mapper.readTree(response.body()).path("choices").path(0);
+    var message=choice.path("message");
+    if(message.isMissingNode())throw new IllegalStateException("Answer provider returned no completion");
+    var content=message.path("content");
+    List<Object> calls=message.path("tool_calls").isArray()?mapper.convertValue(message.path("tool_calls"),new com.fasterxml.jackson.core.type.TypeReference<List<Object>>(){}):List.of();
+    var finish=choice.path("finish_reason");
+    return new ToolCompletion(content.isMissingNode()||content.isNull()?null:content.asText(),calls,finish.isMissingNode()||finish.isNull()?null:finish.asText());
+  }
+  private static String abbreviate(String text){return text==null?"":text.length()>500?text.substring(0,500)+"…":text;}
   /**
    * The messages as the OpenAI chat completions API expects them. A message without images is
    * {@code {role, content: "text"}}; with images the content is an array of {@code text} and

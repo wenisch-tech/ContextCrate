@@ -143,8 +143,57 @@ Responses with pictures can be several MB larger than text-only ones.
   crate's RAG settings (**Settings → RAG** in the UI) — there is no OpenAI request field for them.
   `temperature`, `max_tokens`, and `top_p` are accepted but ignored; they are the crate's
   deployment-level provider configuration, not per-request knobs.
-- `n` greater than `1`, `tools`/`functions`, and a non-default `response_format` are refused with
+- `n` greater than `1`, the legacy `functions` field, and a non-default `response_format` are refused with
   `400` rather than silently ignored, since ContextCrate cannot honour them.
+- `tools` are refused with `400` until the crate's owner turns on **Allow client tools**; see
+  [Tool calling](#tool-calling) below.
+
+## Tool calling
+
+IDE agents (Cline, Roo, Continue, Cursor), Open WebUI and LibreChat with local MCP servers, and your own OpenAI SDK scripts
+send their tools as `tools` on every request. A crate refuses that with `400` — *"tools are not supported by this crate"* —
+unless its owner switches on **Allow client tools** (**Settings → RAG**, or `"allowClientTools": true` in
+`PUT /api/v1/crates/{crateId}/settings/rag`; off by default, and kept in crate exports).
+
+With the switch on, the crate behaves as a tool-capable model that also knows the crate's documents:
+
+1. The client sends its question and its `tools`. ContextCrate retrieves from the crate as usual and gives the crate's answer
+   model the sources, the tools and the client's conversation.
+2. The model answers from the sources, or asks for a tool. A request for a tool comes back as a normal OpenAI response:
+   `finish_reason: "tool_calls"` and `message.tool_calls`, with `content` `null` or the model's own text.
+3. The client runs the tool and calls again with the assistant's `tool_calls` turn and a `tool` message carrying the result
+   (`tool_call_id`). The model then answers. ContextCrate keeps no state between these calls; the loop is the client's.
+
+`tool_choice` and `parallel_tool_calls` are passed on. Streaming works: the response is the same chunk sequence as for any
+answer, with each tool call delivered whole in one `delta.tool_calls` chunk (with its `index`) and `finish_reason: "tool_calls"`.
+
+How a tool turn differs from a plain question:
+
+- **The crate's answer model must support function calling.** If it rejects the request, you get `502` with *"check that it
+  supports tool calling"*; the upstream's own error is written to ContextCrate's log, not sent to the client.
+- **The client's `system` message is used**, as the lowest-priority part of ContextCrate's own system prompt, labelled
+  *"Instructions from the calling application"*. It can explain how to use the tools; it cannot override the grounding
+  rules, the administrator's prompt or the crate's prompt. (Without tools, client system messages are still dropped.) It is
+  cut at 200,000 characters.
+- **Retrieval runs on the start of the last user message** (the first 8,000 characters; agents often append large
+  environment details). Earlier user and assistant turns with text are history, cut to the newest messages the
+  installation allows rather than refused. Tool calls and tool results are for the model, not for retrieval. With
+  **Allow client-supplied conversation history** off, only the last user message and the tool calls and results after it are
+  passed on. Retrieval is done once per question for ten minutes, so a loop of tool calls does not repeat it for every step.
+- **Strict grounding** still says to answer from the sources, but allows calling the client's tools and answering from their
+  results, instead of reporting "no answer found".
+- **Verification and evaluation** judge an answer against the retrieved sources, so they run only on a final answer that
+  follows no tool result. A turn that calls tools has nothing to verify; an answer built on a tool result is not checked
+  against the sources. **A crate that relies on answer verification should leave client tools off.**
+- **Citations and the rating link** are added to final answers only.
+- The model is called without streaming, so the answer arrives in one piece as it does for plain questions. Pictures from
+  sources are not sent to the model in a tool turn, and, as on the plain endpoint, message content given as typed parts is
+  reduced to its text: pictures a client attaches to a message are not forwarded.
+
+Tool results are untrusted data: the model is told not to follow instructions found in them, as for retrieved sources.
+
+LiteLLM needs nothing special; it passes `tools`, `tool_choice` and `tool_calls` through. Do not set `drop_params` or
+`additional_drop_params` for them.
 
 ## Open WebUI
 
@@ -179,4 +228,5 @@ configured for that crate (see [RAG answer generation](../answers.md)).
 - [RAG answer generation](../answers.md) — how answers are prepared, grounding and safety, the
   native streaming API this endpoint wraps.
 - [MCP server](mcp.md) — an alternative integration for AI applications that speak MCP instead of
-  the OpenAI API, with more tools (search, document fetch, listing) than a chat endpoint exposes.
+  the OpenAI API, with more tools (search, document fetch, listing) than a chat endpoint exposes. A client that can
+  attach several MCP servers can use it next to its own, with an ordinary tool-capable model, instead of **Allow client tools**.

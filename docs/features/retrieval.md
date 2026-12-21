@@ -8,6 +8,7 @@ Configure the strategy on the crate **Settings** page or with `PUT /api/v1/crate
 {
   "strictGrounding": false,
   "allowClientHistory": true,
+  "allowClientTools": false,
   "inlineCitations": true,
   "structuredSources": true,
   "retrievalMode": "hybrid",

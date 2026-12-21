@@ -96,6 +96,9 @@ public class RagSettings {
   @Column(name="send_images_to_model",nullable=false) private boolean sendImagesToModel=true;
   /** Let the answer model place a picture of a source in its answer; the client receives it as a base64 Markdown image. */
   @Column(name="include_images_in_answer",nullable=false) private boolean includeImagesInAnswer=true;
+  /** Accept {@code tools} on the OpenAI-compatible endpoint and pass them, with the client's tool-call turns, to the answer model. */
+  @Column(name="allow_client_tools",nullable=false) private boolean allowClientTools=false;
+  public boolean isAllowClientTools(){return allowClientTools;} public void updateAllowClientTools(boolean enabled){this.allowClientTools=enabled;}
   public boolean isIncludeImagesInAnswer(){return includeImagesInAnswer;} public void updateIncludeImages(boolean enabled){this.includeImagesInAnswer=enabled;}
   public boolean isSendImagesToModel(){return sendImagesToModel;} public void updateSendImages(boolean enabled){this.sendImagesToModel=enabled;}
   public boolean isImageIndexingEnabled(){return imageIndexingEnabled;} public boolean isImageDescriptionEnabled(){return imageDescriptionEnabled;}

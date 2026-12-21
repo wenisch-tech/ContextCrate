@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tech.wenisch.contextcrate.answer.AnswerService;
+import tech.wenisch.contextcrate.answer.RagSettingsService;
+import tech.wenisch.contextcrate.domain.RagSettings;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
 import tech.wenisch.contextcrate.service.CrateAccessService;
 import tech.wenisch.contextcrate.web.OpenAiChatCompletionsController.ChatCompletionRequest;
@@ -27,8 +29,9 @@ class OpenAiChatCompletionsMappingTest {
   private final AnswerService answers = mock(AnswerService.class);
   private final CrateAccessService access = mock(CrateAccessService.class);
   private final RuntimeProviderSettings settings = mock(RuntimeProviderSettings.class);
+  private final RagSettingsService ragSettings = mock(RagSettingsService.class);
   private final OpenAiChatCompletionsController controller =
-      new OpenAiChatCompletionsController(answers, access, settings);
+      new OpenAiChatCompletionsController(answers, access, settings, ragSettings);
 
   @BeforeEach
   void setUp() throws Exception {
@@ -38,6 +41,14 @@ class OpenAiChatCompletionsMappingTest {
     when(settings.publicAnswerModel(crateId)).thenReturn("the-model");
     when(answers.prepare(any())).thenReturn(prepared());
     when(answers.generate(any())).thenReturn(new AnswerService.Result("answer", null));
+    when(ragSettings.current(crateId)).thenReturn(ragSettings(false));
+  }
+
+  /** The crate's RAG settings, with only the client-tools switch of interest. */
+  private RagSettings ragSettings(boolean allowClientTools) {
+    var rag = new RagSettings(crateId, false, true, true, true, false, false, "revise-once", "lexical", 8);
+    rag.updateAllowClientTools(allowClientTools);
+    return rag;
   }
 
   private AnswerService.Prepared prepared() {
@@ -126,11 +137,21 @@ class OpenAiChatCompletionsMappingTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("n must be 1");
 
+    // Tools are decided by the crate's "Allow client tools" setting, which is off here.
     assertThatThrownBy(() -> controller.chatCompletions(crateId,
         new ChatCompletionRequest("m", List.of(new ChatMessage("user", "q")), false, null,
             List.of(Map.of("type", "function")), null, null)))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("tools");
+        .hasMessageContaining("tools are not supported by this crate")
+        .hasMessageContaining("Allow client tools");
+
+    // The legacy form is refused whatever the setting is: it needs a different response shape.
+    assertThatThrownBy(() -> controller.chatCompletions(crateId,
+        new ChatCompletionRequest("m", List.of(new ChatMessage("user", "q")), false, null, null,
+            List.of(Map.of("name", "f")), null)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("functions")
+        .hasMessageContaining("send tools");
 
     assertThatThrownBy(() -> controller.chatCompletions(crateId,
         new ChatCompletionRequest("m", List.of(new ChatMessage("user", "q")), false, null, null, null,

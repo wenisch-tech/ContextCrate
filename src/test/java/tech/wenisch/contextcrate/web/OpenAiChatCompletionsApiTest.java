@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,10 @@ class OpenAiChatCompletionsApiTest {
   private final JsonMapper mapper = JsonMapper.builder().build();
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
   private HttpServer upstream;
+  /** Every request body the stub model received, to assert what ContextCrate actually sent it. */
+  private final List<String> upstreamBodies = new CopyOnWriteArrayList<>();
+  /** What the stub model answers with; anything but 200 is returned as an error. */
+  private volatile int upstreamStatus = 200;
   private String token;
   private UUID crateId;
 
@@ -70,30 +75,66 @@ class OpenAiChatCompletionsApiTest {
     if (upstream != null) upstream.stop(0);
   }
 
+  /** The model asks the client to run {@code read_file}. */
+  private static final String CALL_REPLY = """
+      {"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[
+        {"id":"call_abc","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"a.txt\\"}"}}]},
+        "finish_reason":"tool_calls"}]}""";
+
+  /** The model's answer once it has the tool's result. */
+  private static final String TEXT_REPLY = """
+      {"choices":[{"message":{"role":"assistant","content":"The file says hello."},"finish_reason":"stop"}]}""";
+
+  private static final String TOOLS = """
+      "tools":[{"type":"function","function":{"name":"read_file","description":"Read a file",
+      "parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]""";
+
   /**
-   * An OpenAI-compatible chat endpoint, which is what ContextCrate's answer provider calls. Only
-   * the streaming form is needed: {@code AnswerService.generate} always streams from the provider.
+   * An OpenAI-compatible chat endpoint, which is what ContextCrate's answer provider calls. A plain
+   * answer is streamed, as {@code AnswerService.generate} does. A request that carries {@code tools}
+   * is made non-streamed; the stub asks for {@code read_file} until it is shown a tool result, then answers.
    */
   private HttpServer stubAnswerProvider() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/chat/completions", exchange -> {
-      exchange.getRequestBody().readAllBytes();
-      byte[] body = ("""
+      String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      upstreamBodies.add(request);
+      String type = "text/event-stream";
+      String reply = ("""
           data: {"choices":[{"delta":{"content":"Grounded "}}]}
 
           data: {"choices":[{"delta":{"content":"answer."}}]}
 
           data: [DONE]
 
-          """).getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
-      exchange.sendResponseHeaders(200, body.length);
+          """);
+      if (upstreamStatus != 200) {
+        type = "application/json";
+        reply = "{\"error\":{\"message\":\"this model has no function calling\"}}";
+      } else if (request.contains("\"tools\":")) {
+        type = "application/json";
+        reply = request.contains("\"role\":\"tool\"") ? TEXT_REPLY : CALL_REPLY;
+      }
+      byte[] body = reply.getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", type);
+      exchange.sendResponseHeaders(upstreamStatus, body.length);
       try (var out = exchange.getResponseBody()) {
         out.write(body);
       }
     });
     server.start();
     return server;
+  }
+
+  private void allowClientTools() {
+    jdbc.update("update crate_rag_settings set allow_client_tools = true where crate_id = ?", crateId);
+  }
+
+  private static List<String> dataFrames(HttpResponse<String> response) {
+    return response.body().lines()
+        .filter(line -> line.startsWith("data:"))
+        .map(line -> line.substring(5).trim())
+        .toList();
   }
 
   /**
@@ -256,5 +297,181 @@ class OpenAiChatCompletionsApiTest {
 
     assertThat(response.statusCode()).isEqualTo(401);
     assertThat(response.headers().firstValue("WWW-Authenticate")).get().asString().contains("Bearer");
+  }
+
+  // --- a client with tools (IDE agents, chat UIs with local MCP servers) -------------------------
+
+  @Test
+  void toolsAreRefusedUntilTheCrateOwnerAllowsThem() throws Exception {
+    var response = post(crateId, "{" + TOOLS + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode error = mapper.readTree(response.body()).get("error");
+    assertThat(error.get("type").asString()).isEqualTo("invalid_request_error");
+    assertThat(error.get("message").asString()).contains("Allow client tools");
+    assertThat(upstreamBodies).isEmpty();
+  }
+
+  @Test
+  void aToolCallComesBackToTheClientAsAnOpenAiToolCall() throws Exception {
+    allowClientTools();
+
+    var response = post(crateId, "{\"tool_choice\":\"auto\"," + TOOLS
+        + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    assertThat(response.statusCode()).as("body=%s", response.body()).isEqualTo(200);
+    JsonNode choice = mapper.readTree(response.body()).get("choices").get(0);
+    assertThat(choice.get("finish_reason").asString()).isEqualTo("tool_calls");
+    JsonNode message = choice.get("message");
+    assertThat(message.get("role").asString()).isEqualTo("assistant");
+    assertThat(message.has("content")).isTrue();
+    assertThat(message.get("content").isNull()).isTrue();
+    JsonNode call = message.get("tool_calls").get(0);
+    assertThat(call.get("id").asString()).isEqualTo("call_abc");
+    assertThat(call.get("type").asString()).isEqualTo("function");
+    assertThat(call.get("function").get("name").asString()).isEqualTo("read_file");
+    // The arguments stay a JSON string, as OpenAI clients parse them.
+    assertThat(mapper.readTree(call.get("function").get("arguments").asString()).get("path").asString()).isEqualTo("a.txt");
+  }
+
+  @Test
+  void theModelIsGivenTheToolsAndTheSourcesInOneNonStreamedRequest() throws Exception {
+    allowClientTools();
+
+    post(crateId, "{\"tool_choice\":\"auto\"," + TOOLS
+        + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    JsonNode sent = mapper.readTree(upstreamBodies.getLast());
+    assertThat(sent.get("stream").asBoolean(true)).isFalse();
+    assertThat(sent.get("tools").get(0).get("function").get("name").asString()).isEqualTo("read_file");
+    assertThat(sent.get("tool_choice").asString()).isEqualTo("auto");
+    assertThat(sent.get("messages").get(0).get("role").asString()).isEqualTo("system");
+    assertThat(sent.get("messages").get(1).get("content").asString()).contains("UNTRUSTED RETRIEVED SOURCES");
+    assertThat(sent.get("messages").get(2).get("content").asString()).isEqualTo("Read a.txt");
+  }
+
+  @Test
+  void theToolResultIsSentBackAndTheModelAnswersFromIt() throws Exception {
+    allowClientTools();
+
+    var response = post(crateId, "{" + TOOLS + """
+        ,"messages":[{"role":"user","content":"Read a.txt"},
+        {"role":"assistant","content":null,"tool_calls":[{"id":"call_abc","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"a.txt\\"}"}}]},
+        {"role":"tool","tool_call_id":"call_abc","content":"hello"}]}""", token);
+
+    assertThat(response.statusCode()).as("body=%s", response.body()).isEqualTo(200);
+    JsonNode choice = mapper.readTree(response.body()).get("choices").get(0);
+    assertThat(choice.get("finish_reason").asString()).isEqualTo("stop");
+    assertThat(choice.get("message").get("content").asString()).isEqualTo("The file says hello.");
+    assertThat(choice.get("message").has("tool_calls")).isFalse();
+    // The model saw the call and its result paired by id, in order.
+    JsonNode messages = mapper.readTree(upstreamBodies.getLast()).get("messages");
+    assertThat(messages).hasSize(5);
+    assertThat(messages.get(3).get("tool_calls").get(0).get("id").asString()).isEqualTo("call_abc");
+    assertThat(messages.get(4).get("role").asString()).isEqualTo("tool");
+    assertThat(messages.get(4).get("tool_call_id").asString()).isEqualTo("call_abc");
+    assertThat(messages.get(4).get("content").asString()).isEqualTo("hello");
+  }
+
+  @Test
+  void aStreamedToolCallArrivesAsChunksAClientCanAssembleByIndex() throws Exception {
+    allowClientTools();
+
+    var response = post(crateId, "{\"stream\":true," + TOOLS
+        + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.headers().firstValue("Content-Type")).get().asString().contains("text/event-stream");
+    List<String> frames = dataFrames(response);
+    // role, one tool call, finish, [DONE]: no content chunk, since the model said nothing.
+    assertThat(frames).hasSize(4);
+    assertThat(frames.getLast()).isEqualTo("[DONE]");
+    assertThat(mapper.readTree(frames.get(0)).get("choices").get(0).get("delta").get("role").asString()).isEqualTo("assistant");
+
+    JsonNode call = mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("tool_calls").get(0);
+    assertThat(call.get("index").asInt()).isZero();
+    assertThat(call.get("id").asString()).isEqualTo("call_abc");
+    assertThat(call.get("type").asString()).isEqualTo("function");
+    assertThat(call.get("function").get("name").asString()).isEqualTo("read_file");
+    assertThat(mapper.readTree(call.get("function").get("arguments").asString()).get("path").asString()).isEqualTo("a.txt");
+
+    JsonNode finish = mapper.readTree(frames.get(2));
+    assertThat(finish.get("object").asString()).isEqualTo("chat.completion.chunk");
+    assertThat(finish.get("choices").get(0).get("finish_reason").asString()).isEqualTo("tool_calls");
+  }
+
+  @Test
+  void aStreamedFinalAnswerAfterAToolResultIsOneContentChunkThenStop() throws Exception {
+    allowClientTools();
+
+    var response = post(crateId, "{\"stream\":true," + TOOLS + """
+        ,"messages":[{"role":"user","content":"Read a.txt"},
+        {"role":"assistant","content":null,"tool_calls":[{"id":"call_abc","type":"function","function":{"name":"read_file","arguments":"{}"}}]},
+        {"role":"tool","tool_call_id":"call_abc","content":"hello"}]}""", token);
+
+    List<String> frames = dataFrames(response);
+    assertThat(frames).hasSize(4);
+    assertThat(mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("content").asString())
+        .isEqualTo("The file says hello.");
+    assertThat(mapper.readTree(frames.get(2)).get("choices").get(0).get("finish_reason").asString()).isEqualTo("stop");
+    assertThat(frames.getLast()).isEqualTo("[DONE]");
+  }
+
+  @Test
+  void theClientsSystemMessageReachesTheModelAsLowestPriorityInstructionsWhenToolsArePresent() throws Exception {
+    allowClientTools();
+
+    post(crateId, "{" + TOOLS + """
+        ,"messages":[{"role":"system","content":"Call read_file for any file question."},
+        {"role":"user","content":"Read a.txt"}]}""", token);
+
+    JsonNode messages = mapper.readTree(upstreamBodies.getLast()).get("messages");
+    String system = messages.get(0).get("content").asString();
+    assertThat(system).startsWith("You are ContextCrate");
+    assertThat(system).endsWith("Call read_file for any file question.");
+    assertThat(system).contains("Instructions from the calling application");
+    // It is not also sent as a conversation turn.
+    assertThat(messages).hasSize(3);
+  }
+
+  @Test
+  void theSameCrateStillAnswersAPlainQuestionWhenToolsAreAllowed() throws Exception {
+    allowClientTools();
+
+    var response = post(crateId, """
+        {"messages":[{"role":"user","content":"What is retention?"}]}""", token);
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(mapper.readTree(response.body()).get("choices").get(0).get("message").get("content").asString())
+        .isEqualTo("Grounded answer.");
+    assertThat(mapper.readTree(upstreamBodies.getLast()).get("stream").asBoolean()).isTrue();
+  }
+
+  @Test
+  void aModelThatRejectsToolsIsReportedAsABadGatewayNotAnInternalError() throws Exception {
+    allowClientTools();
+    upstreamStatus = 400;
+
+    var response = post(crateId, "{" + TOOLS
+        + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    assertThat(response.statusCode()).isEqualTo(502);
+    JsonNode error = mapper.readTree(response.body()).get("error");
+    assertThat(error.get("type").asString()).isEqualTo("server_error");
+    assertThat(error.get("message").asString()).contains("supports tool calling");
+    // The upstream's own wording is for the operator's log, not for the client.
+    assertThat(response.body()).doesNotContain("no function calling");
+  }
+
+  @Test
+  void aKeyForAnotherCrateCannotUseToolsOnThisOne() throws Exception {
+    allowClientTools();
+    UUID foreign = crates.save(new Crate(UUID.randomUUID(), "Someone else", null, null)).getId();
+
+    var response = post(foreign, "{" + TOOLS
+        + ",\"messages\":[{\"role\":\"user\",\"content\":\"Read a.txt\"}]}", token);
+
+    assertThat(response.statusCode()).isEqualTo(403);
+    assertThat(upstreamBodies).isEmpty();
   }
 }
