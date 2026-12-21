@@ -35,9 +35,11 @@ public class KeycloakOidcUserService implements OAuth2UserService<OidcUserReques
     // second request for the same identity data here.
     Map<String, Object> claims = new LinkedHashMap<>(request.getIdToken().getClaims());
     String identifier = identifier(claims);
-    boolean admin = hasContextCrateAdminRole(claims);
     Optional<AppUser> existing = users.findByEmailIgnoreCase(identifier);
     AppUser user = existing.orElseGet(() -> new AppUser(UUID.randomUUID(), identifier, "{noop}oidc", "USER", false));
+    // The identity provider can promote a user to admin but never demotes one: admins granted
+    // locally (e.g. via the GUI) must survive the next OIDC sign-in.
+    boolean admin = hasContextCrateAdminRole(claims) || "ADMIN".equals(user.getRole());
     user.role(admin ? "ADMIN" : "USER");
     users.save(user);
     if (existing.isEmpty()) onboarding.ifAvailable(service -> service.applyToNewUser(user));
