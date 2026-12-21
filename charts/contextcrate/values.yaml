@@ -2,7 +2,7 @@ profile: standalone
 image:
   repository: ghcr.io/wenisch-tech/contextcrate
   browserRepository: ghcr.io/wenisch-tech/contextcrate-browser
-  tag: "2.3.0"
+  tag: "2.3.1"
   pullPolicy: IfNotPresent
 roles:
   all: {enabled: true, replicas: 1}

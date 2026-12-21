@@ -2,8 +2,8 @@ apiVersion: v2
 name: contextcrate
 description: Self-hosted crawling and indexing platform
 type: application
-version: 2.3.0
-appVersion: "2.3.0"
+version: 2.3.1
+appVersion: "2.3.1"
 home: https://github.com/wenisch-tech/ContextCrate
 sources: ['https://github.com/wenisch-tech/ContextCrate']
 keywords: [crawler, scraper, search, indexing]
