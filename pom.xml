@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
     <groupId>tech.wenisch</groupId>
@@ -21,25 +21,21 @@
         <treesitter.version>0.26.6</treesitter.version>
         <jsoup.version>1.24.1</jsoup.version>
         <lucene.version>10.6.1</lucene.version>
-        <playwright.version>1.65.2</playwright.version>
-        <aws.version>2.60.2</aws.version>
-        <tika.version>3.4.0</tika.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <playwright.version>1.66.1</playwright.version>
+        <aws.version>2.61.4</aws.version>
+        <tika.version>4.3.0</tika.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <djl.version>0.41.0</djl.version>
-        <jgit.version>7.8.1.202611041320-r</jgit.version>
+        <jgit.version>8.0.0.202612020050-r</jgit.version>
         <mockito.version>5.25.0</mockito.version>
-        <postgresql.version>42.7.15</postgresql.version>
         <!-- Overrides spring-boot-dependencies' rabbitmq-client.version (5.37.1) to clear
              CVE-2026-63337/63335/63336/69219/69220 in the transitive com.rabbitmq:amqp-client. -->
-        <rabbitmq-client.version>5.38.0</rabbitmq-client.version>
-        <!-- Overrides spring-boot-dependencies' tomcat.version (11.0.27). -->
-        <tomcat.version>11.0.30</tomcat.version>
-        <mcp.version>2.1.0</mcp.version>
-        <mcp.sdk.version>2.2.0</mcp.sdk.version>
-        <jackson-bom.version>3.3.0</jackson-bom.version>
-        <jackson-2-bom.version>2.23.0</jackson-2-bom.version>
-        <netty.version>4.2.21.Final</netty.version>
+        <rabbitmq-client.version>5.39.0</rabbitmq-client.version>
+        <mcp.version>2.1.1</mcp.version>
+        <mcp.sdk.version>2.2.1</mcp.sdk.version>
+        <jackson-bom.version>3.3.1</jackson-bom.version>
+        <jackson-2-bom.version>2.23.1</jackson-2-bom.version>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -49,6 +45,12 @@
                 <version>${aws.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <!-- Tika 4 is built for commons-compress 1.28; with 1.27.1 (picked by another dependency) it cannot even detect a PDF. -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>1.28.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -107,6 +109,8 @@
         <dependency><groupId>software.amazon.awssdk</groupId><artifactId>url-connection-client</artifactId></dependency>
         <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>
+        <!-- Tika 4 no longer brings the full OOXML schemas. The tests build real .docx/.xlsx/.pptx files with POI; reading them needs none. -->
+        <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml-full</artifactId><version>6.0.0</version><scope>test</scope></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-test</artifactId><scope>test</scope></dependency>
     </dependencies>
