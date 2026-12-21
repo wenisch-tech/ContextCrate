@@ -4,8 +4,10 @@ Answer Verification is enabled by default for every crate. After an answer is ge
 ContextCrate sends the answer and the retrieved source chunks to the configured answer model. The
 model must reply `yes` only when every factual statement is supported by those chunks.
 
-Verification buffers the generated answer until the check finishes, so answers no longer arrive
-token-by-token. Retrieved sources are still sent before the final answer. Configure the feature in
+Verification buffers the generated answer until the check finishes, so with verification on an
+answer does not arrive token-by-token. Retrieved sources are still sent before the final answer,
+and the connection is kept open with SSE comments (`: keep-alive`) while the answer is held back.
+With verification off the answer is streamed as the model writes it. Configure the feature in
 the crate's RAG settings and choose one action when unsupported claims are found:
 
 - **Revise once** (default) asks the model to rewrite the answer using only supported source facts.
@@ -38,7 +40,7 @@ flowchart TD
 ```
 
 Verification adds at least one LLM request. The `verification` event always precedes the answer
-text, which is why the answer cannot be streamed token by token.
+text, which is why a crate with verification on cannot stream the answer token by token.
 
 ## What is checked, and against what
 
@@ -63,7 +65,7 @@ entry `ANSWER_GENERATED`, and counted in `answer_verification_total{status}`.
 | `blocked` | `no`, action *Block answer* | "No answer was found in the knowledge base." |
 | `unsupported` | `no`, action *Return with warning* | The original answer, prefixed with a warning that some statements are not supported. |
 | `unavailable` | anything else, or the call failed | The original answer, prefixed with a warning that it could not be verified. |
-| `disabled` | verification is off | The original answer, streamed token by token. |
+| `disabled` | verification is off | The original answer, streamed token by token (see [Impact on latency](#impact-on-latency) for when it is not). |
 
 ## Choosing an action
 
@@ -89,9 +91,19 @@ with:     retrieve → [generate silently ........] → check → (revise) → d
 
 Expect the time to the first visible answer text to be the full generation time plus one short
 request, and plus another full generation when a revision is needed. Retrieved sources are still
-sent first, so the interface can show them while the answer is pending. Clients of the
-OpenAI-compatible endpoint receive the answer as one completed chunk; see
-[OpenAI-compatible API](../integrations/openai.md).
+sent first, so the interface can show them while the answer is pending, and a keep-alive comment is
+sent every 15 seconds while nothing else is, so a proxy or client does not close the quiet
+connection. Clients of the OpenAI-compatible endpoint receive the answer as one completed chunk;
+see [OpenAI-compatible API](../integrations/openai.md).
+
+Even with verification off, an answer is held back and sent whole when the model may place
+pictures in it (the crate setting **Show images in the answer** and image sources among the
+sources), because the picture markers are replaced only once the text is complete.
+
+Streaming needs the connection to stay unbuffered all the way to the client. ContextCrate sends
+`Cache-Control: no-cache` and `X-Accel-Buffering: no`, which keeps nginx and most ingress
+controllers from collecting the events; a proxy that buffers responses regardless (some CDNs, or
+`proxy_buffering on` with the header ignored) delivers the answer in one piece.
 
 ## Observability
 

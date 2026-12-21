@@ -1,5 +1,6 @@
 package tech.wenisch.contextcrate.answer;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.*;
@@ -51,18 +52,21 @@ public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider 
     var body=Map.of("model",c.model(),"stream",true,"temperature",c.temperature(),"max_tokens",c.maxOutputTokens(),"messages",wire(messages));
     var response=client.send(request.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofLines());
     if(response.statusCode()/100!=2){httpError(response.statusCode());throw new IllegalStateException("Answer provider returned HTTP "+response.statusCode());}
-    try(var lines=response.body()) { lines.filter(line->line.startsWith("data:")).map(line->line.substring(5).trim()).takeWhile(data->!data.equals("[DONE]")).forEach(data->{try{var text=mapper.readTree(data).path("choices").path(0).path("delta").path("content");if(!text.isMissingNode()&&!text.isNull())delta.accept(text.asText());}catch(Exception e){throw new IllegalStateException("Invalid streaming response from answer provider",e);}}); }
+    try(var lines=response.body()) {
+      lines.filter(line->line.startsWith("data:")).map(line->line.substring(5).trim()).takeWhile(data->!data.equals("[DONE]")).forEach(data->{
+        String text;
+        try{var node=mapper.readTree(data).path("choices").path(0).path("delta").path("content");text=node.isMissingNode()||node.isNull()?null:node.asText();}
+        catch(Exception e){throw new IllegalStateException("Invalid streaming response from answer provider",e);}
+        // Outside the try above: a consumer that stops the answer (the client left) must not be reported as a broken response.
+        if(text!=null)delta.accept(text);
+      });
+      // Leaving this block closes the connection, which ends generation at the answer model when the consumer stopped early.
+    }
   }
   @Override public ToolCompletion completeWithTools(List<Message> leading, List<Map<String,Object>> conversation, List<Object> tools, Object toolChoice, Boolean parallelToolCalls) throws Exception {
     if (!available()) throw new IllegalStateException("Answer generation is not configured");
     var c=settings.effectiveAnswer();
-    List<Map<String,Object>> wire=new ArrayList<>(wire(leading));
-    wire.addAll(conversation);
-    Map<String,Object> body=new LinkedHashMap<>();
-    body.put("model",c.model());body.put("stream",false);body.put("temperature",c.temperature());body.put("max_tokens",c.maxOutputTokens());body.put("messages",wire);
-    if(tools!=null&&!tools.isEmpty())body.put("tools",tools);
-    if(toolChoice!=null)body.put("tool_choice",toolChoice);
-    if(parallelToolCalls!=null)body.put("parallel_tool_calls",parallelToolCalls);
+    var body=toolBody(c,leading,conversation,tools,toolChoice,parallelToolCalls,false);
     var response=client.send(request(c).POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
     if(response.statusCode()/100!=2){
       httpError(response.statusCode());
@@ -77,6 +81,66 @@ public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider 
     List<Object> calls=message.path("tool_calls").isArray()?mapper.convertValue(message.path("tool_calls"),new com.fasterxml.jackson.core.type.TypeReference<List<Object>>(){}):List.of();
     var finish=choice.path("finish_reason");
     return new ToolCompletion(content.isMissingNode()||content.isNull()?null:content.asText(),calls,finish.isMissingNode()||finish.isNull()?null:finish.asText());
+  }
+  private static Map<String,Object> toolBody(RuntimeProviderSettings.Answering c,List<Message> leading,List<Map<String,Object>> conversation,List<Object> tools,Object toolChoice,Boolean parallelToolCalls,boolean stream) {
+    List<Map<String,Object>> wire=new ArrayList<>(wire(leading));
+    wire.addAll(conversation);
+    Map<String,Object> body=new LinkedHashMap<>();
+    body.put("model",c.model());body.put("stream",stream);body.put("temperature",c.temperature());body.put("max_tokens",c.maxOutputTokens());body.put("messages",wire);
+    if(tools!=null&&!tools.isEmpty())body.put("tools",tools);
+    if(toolChoice!=null)body.put("tool_choice",toolChoice);
+    if(parallelToolCalls!=null)body.put("parallel_tool_calls",parallelToolCalls);
+    return body;
+  }
+  @Override public ToolCompletion streamWithTools(List<Message> leading, List<Map<String,Object>> conversation, List<Object> tools, Object toolChoice, Boolean parallelToolCalls,
+      Consumer<String> text, Consumer<List<Object>> toolCallDeltas) throws Exception {
+    if (!available()) throw new IllegalStateException("Answer generation is not configured");
+    var c=settings.effectiveAnswer();
+    var body=toolBody(c,leading,conversation,tools,toolChoice,parallelToolCalls,true);
+    var response=client.send(request(c).POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofLines());
+    if(response.statusCode()/100!=2){
+      httpError(response.statusCode());
+      String why;try(var lines=response.body()){why=lines.limit(20).collect(java.util.stream.Collectors.joining("\n"));}
+      log.warn("Answer provider rejected a tool request with HTTP {}: {}",response.statusCode(),abbreviate(why));
+      throw new ProviderHttpException(response.statusCode());
+    }
+    var content=new StringBuilder();
+    // The calls as the model builds them up, by index: its id and name arrive once, its arguments in pieces.
+    var calls=new TreeMap<Integer,Map<String,Object>>();
+    var finish=new String[1];
+    try(var lines=response.body()) {
+      lines.filter(line->line.startsWith("data:")).map(line->line.substring(5).trim()).takeWhile(data->!data.equals("[DONE]")).forEach(data->{
+        JsonNode choice;
+        try{choice=mapper.readTree(data).path("choices").path(0);}
+        catch(Exception e){throw new IllegalStateException("Invalid streaming response from answer provider",e);}
+        var reason=choice.path("finish_reason");
+        if(!reason.isMissingNode()&&!reason.isNull())finish[0]=reason.asText();
+        var delta=choice.path("delta");
+        var piece=delta.path("content");
+        var fragments=delta.path("tool_calls");
+        List<Object> forwarded=List.of();
+        if(fragments.isArray()&&fragments.size()>0){
+          for(int i=0;i<fragments.size();i++)mergeToolCall(calls,fragments.get(i),i);
+          forwarded=mapper.convertValue(fragments,new com.fasterxml.jackson.core.type.TypeReference<List<Object>>(){});
+        }
+        // The consumers run outside the parsing above: one that stops the answer must not be reported as a broken response.
+        if(!piece.isMissingNode()&&!piece.isNull()&&!piece.asText().isEmpty()){content.append(piece.asText());text.accept(piece.asText());}
+        if(!forwarded.isEmpty())toolCallDeltas.accept(forwarded);
+      });
+    }
+    return new ToolCompletion(content.length()==0?null:content.toString(),new ArrayList<Object>(calls.values()),finish[0]);
+  }
+  @SuppressWarnings("unchecked")
+  private static void mergeToolCall(Map<Integer,Map<String,Object>> calls,JsonNode fragment,int position) {
+    var call=calls.computeIfAbsent(fragment.path("index").asInt(position),k->{
+      var created=new LinkedHashMap<String,Object>();created.put("id",null);created.put("type","function");
+      var function=new LinkedHashMap<String,Object>();function.put("name","");function.put("arguments","");created.put("function",function);return created;});
+    var id=fragment.path("id");if(id.isTextual()&&!id.asText().isEmpty())call.put("id",id.asText());
+    var type=fragment.path("type");if(type.isTextual()&&!type.asText().isEmpty())call.put("type",type.asText());
+    var function=(Map<String,Object>)call.get("function");
+    // A name is not sent in pieces, and some servers repeat it in every fragment: keep the first.
+    var name=fragment.path("function").path("name");if(name.isTextual()&&function.get("name").toString().isEmpty())function.put("name",name.asText());
+    var arguments=fragment.path("function").path("arguments");if(arguments.isTextual())function.put("arguments",function.get("arguments")+arguments.asText());
   }
   private static String abbreviate(String text){return text==null?"":text.length()>500?text.substring(0,500)+"…":text;}
   /**

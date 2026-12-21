@@ -306,6 +306,10 @@
     turn.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     controller = new AbortController();
     let revealed = false;
+    // A model writes many small pieces: paint what has arrived once per frame instead of once per piece.
+    let frame = 0;
+    const paint = () => { frame = 0; renderMarkdown(turn.bodyEl, turn.md, turn); };
+    const flush = () => { if (frame) { cancelAnimationFrame(frame); paint(); } };
     try {
       let response = await request(turn.q, !historyDisabled, controller.signal);
       if (response.status === 400 && history.length && !historyDisabled) {
@@ -332,17 +336,19 @@
           else if (name === 'verification') turn.verification = payload.status;
           else if (name === 'delta') {
             turn.md += payload.text; setStatus(turn, '');
-            renderMarkdown(turn.bodyEl, turn.md, turn);
+            if (!frame) frame = requestAnimationFrame(paint);
             if (!revealed) { turn.bodyEl.classList.add('reveal'); revealed = true; }
           }
           else if (name === 'complete') { if (payload.feedbackToken) { turn.fbToken = payload.feedbackToken; turn.fbUrl = payload.feedbackUrl || null; } }
           else if (name === 'error') throw new Error(payload.error || 'The answer could not be generated.');
         }
       }
+      flush();
       if (!turn.md) throw new Error('The model returned an empty answer. Please try again.');
       history.push({ role: 'user', content: turn.q }, { role: 'assistant', content: turn.md });
       turn.saved = true; finishTurn(turn); persist();
     } catch (error) {
+      flush();
       if (error.name === 'AbortError') { if (turn.md) { finishTurn(turn); } else { finishTurn(turn, 'Stopped before an answer was written.'); } }
       else finishTurn(turn, error.message);
     } finally {

@@ -275,12 +275,24 @@ public class AnswerService {
   public static final String NO_ANSWER="No answer was found in the knowledge base.";
   /** Called by the API layers when strict grounding finds no source and no answer is generated: the gap is still evaluated. */
   public void declined(Prepared prepared){if(evaluation!=null){try{evaluation.offer(prepared,NO_ANSWER);}catch(RuntimeException evaluationFailure){}}}
-  public Result generate(Prepared prepared) throws Exception {
+  public Result generate(Prepared prepared) throws Exception { return generate(prepared,null); }
+  /**
+   * Generates the answer. With a {@code live} consumer the text is handed to it as the model writes it, so the client can show
+   * it at once; {@link Result#streamed()} then says it was delivered and the result still carries the whole text for what
+   * follows (feedback, evaluation, audit). That is only possible when nothing needs the complete answer first: verification
+   * may replace or block it, and a picture the model places in it is swapped in for its marker afterwards. In those cases, or
+   * with no consumer, the answer is generated silently and returned whole, as before.
+   *
+   * <p>The consumer may throw {@link AnswerCancelledException} when nobody is listening any more; the request to the model is
+   * then closed and the exception passes through.
+   */
+  public Result generate(Prepared prepared,java.util.function.Consumer<String> live) throws Exception {
     Instant started=Instant.now();long totalStarted=System.nanoTime();boolean success=false;String verification="disabled";String transformed=prepared.transformations().isEmpty()?"false":"true";
     try (var ignored=tech.wenisch.contextcrate.config.CrateContext.use(prepared.crateId())) {
       var answer=new StringBuilder();long streamStart=System.nanoTime();boolean[] first={true};String streamOutcome="ok";
       List<AnswerGenerationProvider.Image> images=pictures(prepared);
-      java.util.function.Consumer<String> sink=delta->{if(first[0]){first[0]=false;metrics.time("llm.time_to_first_token",prepared.crateId(),System.nanoTime()-streamStart);}answer.append(delta);};
+      boolean streamLive=live!=null&&!prepared.answerVerificationEnabled()&&!(prepared.includeImages()&&!images.isEmpty());
+      java.util.function.Consumer<String> sink=delta->{if(first[0]){first[0]=false;metrics.time("llm.time_to_first_token",prepared.crateId(),System.nanoTime()-streamStart);}answer.append(delta);if(streamLive)live.accept(delta);};
       try {
         try { provider.stream(messages(prepared,images),sink); if(!images.isEmpty())metrics.count("answer.images",prepared.crateId(),"outcome","sent"); }
         catch(Exception e) {
@@ -292,7 +304,7 @@ public class AnswerService {
           provider.stream(messages(prepared,images),sink);
         }
       }
-      catch(Exception e) { streamOutcome="error";throw e; }
+      catch(Exception e) { streamOutcome=e instanceof AnswerCancelledException?"cancelled":"error";throw e; }
       finally { metrics.count("llm.requests",prepared.crateId(),"purpose","answer","outcome",streamOutcome);metrics.time("llm.duration",prepared.crateId(),System.nanoTime()-streamStart,"purpose","answer");metrics.time("answer.generation.duration",prepared.crateId(),System.nanoTime()-streamStart,"transformed",transformed); }
       success=true;
       Result result=prepared.answerVerificationEnabled()?verify(prepared,answer.toString(),images):new Result(answer.toString(),null);
@@ -300,7 +312,7 @@ public class AnswerService {
       // The model may have placed pictures with [[image:n]]. Plain text (evaluation, MCP, audit) never contains the markers;
       // clients that can show pictures get them through Result.embedImages.
       boolean placed=prepared.includeImages()&&!images.isEmpty();
-      result=new Result(stripImageMarkers(result.text()),result.verificationStatus(),placed?result.text():null,placed?images:List.of());
+      result=new Result(stripImageMarkers(result.text()),result.verificationStatus(),placed?result.text():null,placed?images:List.of(),streamLive);
       // RAG evaluation: a non-blocking hand-over; the answer is never delayed or affected by it.
       if(evaluation!=null){try{evaluation.offer(prepared,result.text());}catch(RuntimeException evaluationFailure){}}
       return result;
@@ -320,19 +332,28 @@ public class AnswerService {
     public boolean hasToolResults() { return conversation.stream().anyMatch(m->"tool".equals(m.get("role"))); }
   }
   /** The model's turn: a final answer ({@code toolCalls} empty) or a request for the client to run tools. */
-  public record ToolResult(Result result,List<Object> toolCalls,String finishReason) {
+  public record ToolResult(Result result,List<Object> toolCalls,String finishReason,boolean streamed) {
     public ToolResult { toolCalls=toolCalls==null?List.of():List.copyOf(toolCalls); }
+    public ToolResult(Result result,List<Object> toolCalls,String finishReason) { this(result,toolCalls,finishReason,false); }
     public boolean calledTools() { return !toolCalls.isEmpty(); }
   }
+  /** Receives a tool turn while the model is still writing it: its text, and its tool calls as fragments, exactly as the model sends them. */
+  public record ToolSink(java.util.function.Consumer<String> text,java.util.function.Consumer<List<Object>> toolCalls) {}
   /**
    * One model turn for a client that brought its own tools. The retrieved sources are in the prompt as usual and the model may
-   * answer from them, or call one of the client's tools; the client runs it and calls again with the result. The reply is not
-   * streamed from the provider (the endpoint buffers whole answers anyway), and pictures are not sent.
+   * answer from them, or call one of the client's tools; the client runs it and calls again with the result. Pictures are not sent.
    *
    * <p>Verification and evaluation judge an answer against the retrieved sources, so they run only on a final answer that does
    * not rest on tool results; a turn that calls tools has nothing to verify, and one that follows a tool result was grounded in it.
    */
-  public ToolResult generateWithTools(Prepared prepared,ToolRequest request) throws Exception {
+  public ToolResult generateWithTools(Prepared prepared,ToolRequest request) throws Exception { return generateWithTools(prepared,request,null); }
+  /**
+   * As {@link #generateWithTools(Prepared,ToolRequest)}, and with a {@code live} sink the turn is handed to it as the model
+   * writes it, which {@link ToolResult#streamed()} reports. A turn is live unless verification will judge it: that is when
+   * verification is on and the conversation holds no tool result (a turn that calls tools is not verified either, but the
+   * model decides that only at the end, so it is held back as well).
+   */
+  public ToolResult generateWithTools(Prepared prepared,ToolRequest request,ToolSink live) throws Exception {
     Instant started=Instant.now();long totalStarted=System.nanoTime();boolean success=false;String verification=prepared.answerVerificationEnabled()?"skipped":"disabled";String transformed=prepared.transformations().isEmpty()?"false":"true";int calls=0;
     try (var ignored=tech.wenisch.contextcrate.config.CrateContext.use(prepared.crateId())) {
       var layers=prepared.prompts()==null?SystemPrompts.Layers.NONE:prepared.prompts();
@@ -340,8 +361,11 @@ public class AnswerService {
           new AnswerGenerationProvider.Message("system",SystemPrompts.compose(builtInPrompt(prepared.strictGrounding(),prepared.inlineCitations(),true),layers.withClientInstructions(request.clientInstructions()))),
           new AnswerGenerationProvider.Message("user",sourceContext(prepared)));
       long llmStart=System.nanoTime();String outcome="ok";AnswerGenerationProvider.ToolCompletion completion;
-      try { completion=provider.completeWithTools(leading,request.conversation(),request.tools(),request.toolChoice(),request.parallelToolCalls()); }
-      catch(Exception e) { outcome="error";throw e; }
+      boolean streamLive=live!=null&&!(prepared.answerVerificationEnabled()&&!request.hasToolResults());
+      try { completion=streamLive
+          ?provider.streamWithTools(leading,request.conversation(),request.tools(),request.toolChoice(),request.parallelToolCalls(),live.text(),live.toolCalls())
+          :provider.completeWithTools(leading,request.conversation(),request.tools(),request.toolChoice(),request.parallelToolCalls()); }
+      catch(Exception e) { outcome=e instanceof AnswerCancelledException?"cancelled":"error";throw e; }
       finally { metrics.count("llm.requests",prepared.crateId(),"purpose","answer","outcome",outcome);metrics.time("llm.duration",prepared.crateId(),System.nanoTime()-llmStart,"purpose","answer");metrics.time("answer.generation.duration",prepared.crateId(),System.nanoTime()-llmStart,"transformed",transformed); }
       success=true;calls=completion.toolCalls().size();
       String text=completion.content()==null?"":completion.content();
@@ -350,11 +374,11 @@ public class AnswerService {
         if(prepared.answerVerificationEnabled()){result=verify(prepared,text,List.of());verification=result.verificationStatus()==null?"disabled":result.verificationStatus();}
         if(evaluation!=null){try{evaluation.offer(prepared,result.text());}catch(RuntimeException evaluationFailure){}}
       }
-      return new ToolResult(result,completion.toolCalls(),completion.finishReason());
+      return new ToolResult(result,completion.toolCalls(),completion.finishReason(),streamLive);
     } finally { recordOutcome(prepared,verification,success,started,totalStarted,transformed,", tools=true, toolCalls="+calls); }
   }
-  /** Compatibility method; verified answers are now delivered as one completed delta. */
-  public void stream(Prepared prepared, java.util.function.Consumer<String> delta) throws Exception { delta.accept(generate(prepared).text()); }
+  /** Delivers the answer to {@code delta}: piece by piece when it can be streamed, otherwise as one completed delta. */
+  public void stream(Prepared prepared, java.util.function.Consumer<String> delta) throws Exception { var result=generate(prepared,delta);if(!result.streamed())delta.accept(result.text()); }
   private Result verify(Prepared prepared,String answer,List<AnswerGenerationProvider.Image> images) {
     try {
       String decision=completeTimed(prepared.crateId(),"verify",List.of(
@@ -462,11 +486,13 @@ public class AnswerService {
   /**
    * The answer. {@code text} never contains picture markers. When the model placed pictures, {@code markedText} is the answer with
    * its {@code [[image:n]]} markers and {@code images} are the pictures it was shown; {@link #embedImages} puts them back
-   * into any text derived from {@code markedText}, as Markdown images with base64 data URLs.
+   * into any text derived from {@code markedText}, as Markdown images with base64 data URLs. {@code streamed} is true when
+   * {@code text} was already delivered, piece by piece, to the consumer given to {@link AnswerService#generate(Prepared,java.util.function.Consumer)}.
    */
-  public record Result(String text,String verificationStatus,@JsonIgnore String markedText,@JsonIgnore List<AnswerGenerationProvider.Image> images) {
+  public record Result(String text,String verificationStatus,@JsonIgnore String markedText,@JsonIgnore List<AnswerGenerationProvider.Image> images,@JsonIgnore boolean streamed) {
     public Result { images=images==null?List.of():List.copyOf(images); }
-    public Result(String text,String verificationStatus) { this(text,verificationStatus,null,List.of()); }
+    public Result(String text,String verificationStatus,String markedText,List<AnswerGenerationProvider.Image> images) { this(text,verificationStatus,markedText,images,false); }
+    public Result(String text,String verificationStatus) { this(text,verificationStatus,null,List.of(),false); }
     /** The answer for a client that can show pictures. */
     public String rendered() { return embedImages(markedText==null?text:markedText); }
     /** Replaces the markers of {@code text} by {@code ![..](data:<mime>;base64,..)}; a picture appears once, unknown markers vanish. */

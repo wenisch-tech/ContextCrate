@@ -7,13 +7,11 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -25,7 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tech.wenisch.contextcrate.answer.AnswerCancelledException;
 import tech.wenisch.contextcrate.answer.AnswerGenerationProvider;
 import tech.wenisch.contextcrate.answer.AnswerService;
 import tech.wenisch.contextcrate.answer.RagSettingsService;
@@ -58,28 +56,6 @@ import tech.wenisch.contextcrate.service.CrateAccessService;
 public class OpenAiChatCompletionsController {
   /** Mirrors the strict-grounding short-circuit in {@link AnswerApiController}. */
   private static final String NO_ANSWER = AnswerService.NO_ANSWER;
-
-  /**
-   * Matches an inline citation marker, capturing any horizontal whitespace in front of it so a
-   * superscript can be attached directly to the preceding word the way a footnote mark is.
-   *
-   * <p>The model is instructed to write {@code [n]} (AnswerService's {@code messages()}), but the
-   * source delimiters it is shown in the prompt are {@code [SOURCE n] ... [END SOURCE n]}, so a
-   * model that imitates that format instead is accepted too — exactly what the dashboard's own
-   * citation renderer already tolerates.
-   */
-  private static final Pattern CITATION = Pattern.compile("([ \\t]*)\\[(?:SOURCE\\s+)?(\\d+)\\]");
-
-  /**
-   * Superscript digits 0-9, indexed by the digit itself. Note when editing that these do not come
-   * from one contiguous Unicode range: 1, 2 and 3 are U+00B9/U+00B2/U+00B3 in Latin-1 Supplement for
-   * historical reasons, while 0 and 4-9 are U+2070 and U+2074-U+2079 in Superscripts and Subscripts.
-   * Arithmetic on a single base code point would therefore produce the wrong glyphs.
-   */
-  private static final char[] SUPERSCRIPT_DIGITS = {
-    '⁰', '¹', '²', '³', '⁴',
-    '⁵', '⁶', '⁷', '⁸', '⁹'
-  };
 
   /** A Git source's URI is {@code git+<repository>@<40-hex-sha>/<path>}; unwrap it to the repository URL. */
   private static final Pattern GIT_SOURCE_URI = Pattern.compile("^git\\+(.+)@[0-9a-fA-F]{40}/.+$");
@@ -134,23 +110,28 @@ public class OpenAiChatCompletionsController {
       return ResponseEntity.ok(completion(id, model, text, prepared));
     }
 
-    var emitter = new SseEmitter(180_000L);
+    var stream = new SseStream();
     CompletableFuture.runAsync(
         () -> {
           try (var ignoredCrate = tech.wenisch.contextcrate.config.CrateContext.use(crateId)) {
             // The role arrives first so a client can render the assistant turn before content.
-            send(emitter, chunk(id, model, new Delta("assistant", null), null));
-            String text = answerText(prepared, feedbackBase);
-            send(emitter, chunk(id, model, new Delta(null, text), null));
-            send(emitter, chunk(id, model, new Delta(null, null), "stop"));
-            send(emitter, "[DONE]");
-            emitter.complete();
+            stream.send(chunk(id, model, new Delta("assistant", null), null));
+            stream.startKeepAlive();
+            streamAnswer(stream, id, model, prepared, feedbackBase);
+            stream.send(chunk(id, model, new Delta(null, null), "stop"));
+            stream.send("[DONE]");
+            stream.complete();
+          } catch (AnswerCancelledException clientLeft) {
+            // Nobody is reading: the request to the answer model was closed with the connection.
+            stream.complete();
           } catch (Exception e) {
-            send(emitter, error("Answer generation failed", "server_error"));
-            emitter.completeWithError(e);
+            stream.send(error(failureMessage(e), "server_error"));
+            stream.completeWithError(e);
+          } finally {
+            stream.stop();
           }
         });
-    return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
+    return stream.response();
   }
 
   /** The most of the last user message that is used as the retrieval question; the model still gets the message whole. */
@@ -197,49 +178,99 @@ public class OpenAiChatCompletionsController {
               new Usage(prompt, completion, prompt + completion)));
     }
 
-    var emitter = new SseEmitter(180_000L);
+    var stream = new SseStream();
     CompletableFuture.runAsync(
         () -> {
           try (var ignoredCrate = tech.wenisch.contextcrate.config.CrateContext.use(crateId)) {
-            send(emitter, chunk(id, model, new Delta("assistant", null), null));
-            Turn turn = toolTurn(prepared, toolRequest, feedbackBase);
-            if (turn.text() != null && !turn.text().isEmpty())
-              send(emitter, chunk(id, model, new Delta(null, turn.text()), null));
-            // Each call arrives whole in one delta; clients assemble calls by index, which this satisfies.
-            for (int i = 0; i < turn.toolCalls().size(); i++) {
-              var call = toolCallDelta(i, turn.toolCalls().get(i));
-              if (call != null)
-                send(emitter, chunk(id, model, new Delta(null, null, List.of(call)), null));
-            }
-            send(emitter, chunk(id, model, new Delta(null, null), turn.finishReason()));
-            send(emitter, "[DONE]");
-            emitter.complete();
+            stream.send(chunk(id, model, new Delta("assistant", null), null));
+            stream.startKeepAlive();
+            streamToolTurn(stream, id, model, prepared, toolRequest, feedbackBase);
+            stream.send("[DONE]");
+            stream.complete();
+          } catch (AnswerCancelledException clientLeft) {
+            // Nobody is reading: the request to the answer model was closed with the connection.
+            stream.complete();
           } catch (Exception e) {
-            send(emitter, error(failureMessage(e), "server_error"));
-            emitter.completeWithError(e);
+            stream.send(error(failureMessage(e), "server_error"));
+            stream.completeWithError(e);
+          } finally {
+            stream.stop();
           }
         });
-    return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
+    return stream.response();
   }
 
   /**
-   * Calls the model once. A final answer gets citations and the rating link like any other; a turn that calls tools
-   * passes the model's text through untouched, since there is no answer yet to cite or rate.
+   * One model turn to a streaming client. Where nothing needs the complete turn first it is sent as the model writes it: its text,
+   * with citation markers turned into superscripts, and its tool calls as the fragments the model sends them in, which clients
+   * assemble by {@code index}. Otherwise the turn is generated first and arrives whole: its text in one chunk, then each tool
+   * call in one chunk.
+   */
+  private void streamToolTurn(
+      SseStream stream,
+      String id,
+      String model,
+      AnswerService.Prepared prepared,
+      AnswerService.ToolRequest toolRequest,
+      String feedbackBase)
+      throws Exception {
+    var annotator = new CitationAnnotator(prepared.sources());
+    var live =
+        new AnswerService.ToolSink(
+            piece -> content(stream, id, model, annotator.push(piece)),
+            fragments -> stream.sendOrCancel(chunk(id, model, new Delta(null, null, fragments), null)));
+    var result = answers.generateWithTools(prepared, toolRequest, live);
+    if (result.streamed()) {
+      // What remains is the held-back end of the text. A turn that calls tools has no answer to list references for or to rate:
+      // markers in the text before the call stay superscripts, without a list.
+      String text = result.result().text();
+      boolean answer = !result.calledTools() && text != null && !text.isBlank();
+      content(
+          stream,
+          id,
+          model,
+          answer
+              ? withRatingLink(prepared, text, annotator.finish(), feedbackBase)
+              : annotator.finish(false));
+    } else {
+      Turn turn = turnOf(prepared, result, feedbackBase);
+      content(stream, id, model, turn.text());
+      for (int i = 0; i < turn.toolCalls().size(); i++) {
+        var call = toolCallDelta(i, turn.toolCalls().get(i));
+        if (call != null)
+          stream.sendOrCancel(chunk(id, model, new Delta(null, null, List.of(call)), null));
+      }
+    }
+    stream.send(chunk(id, model, new Delta(null, null), finishReason(result)));
+  }
+
+  /**
+   * Calls the model once and returns the whole turn. A final answer gets citations and the rating link like any other; a turn
+   * that calls tools passes the model's text through untouched, since there is no answer yet to cite or rate.
    */
   private Turn toolTurn(
       AnswerService.Prepared prepared, AnswerService.ToolRequest toolRequest, String feedbackBase)
       throws Exception {
-    var turn = answers.generateWithTools(prepared, toolRequest);
+    return turnOf(prepared, answers.generateWithTools(prepared, toolRequest), feedbackBase);
+  }
+
+  private Turn turnOf(
+      AnswerService.Prepared prepared, AnswerService.ToolResult turn, String feedbackBase) {
     String text = turn.result().text();
+    String finish = finishReason(turn);
     if (turn.calledTools())
-      return new Turn(text == null || text.isBlank() ? null : text, turn.toolCalls(), "tool_calls");
-    String finish =
-        turn.finishReason() == null || "tool_calls".equals(turn.finishReason()) ? "stop" : turn.finishReason();
+      return new Turn(text == null || text.isBlank() ? null : text, turn.toolCalls(), finish);
     if (text == null || text.isBlank()) return new Turn("", List.of(), finish);
     return new Turn(
-        withRatingLink(prepared, text, annotateCitations(text, prepared.sources()), feedbackBase),
+        withRatingLink(prepared, text, CitationAnnotator.annotate(text, prepared.sources()), feedbackBase),
         List.of(),
         finish);
+  }
+
+  /** {@code tool_calls} when the model asked for tools; otherwise why it stopped, but never {@code tool_calls} without a call. */
+  private static String finishReason(AnswerService.ToolResult turn) {
+    if (turn.calledTools()) return "tool_calls";
+    return turn.finishReason() == null || "tool_calls".equals(turn.finishReason()) ? "stop" : turn.finishReason();
   }
 
   /** A tool call as a streaming delta: the call as the model made it, with its position in the turn. */
@@ -356,19 +387,51 @@ public class OpenAiChatCompletionsController {
   }
 
   /**
-   * ContextCrate answers are generated in full before they can be returned — answer verification
-   * needs the complete text — so a streamed response carries the whole answer in one content chunk
-   * rather than token by token. This is the same shape the native answers API already delivers.
+   * The whole answer as one message, for a client that does not stream, or when the answer had to be held back (answer
+   * verification may replace it, and a picture the model placed is swapped in afterwards).
    *
    * <p>The assistant message is the answer with citations, and the pictures the model placed in it as Markdown images with
    * base64 data URLs (the form OpenAI-compatible chat clients render). Citations are annotated first, so the picture
    * data never passes through the citation rewriting.
    */
   private String answerText(AnswerService.Prepared prepared, String feedbackBase) throws Exception {
-    if (prepared.strictGrounding() && !prepared.hasContext()) { answers.declined(prepared); return annotateCitations(NO_ANSWER, prepared.sources()); }
-    var result = answers.generate(prepared);
-    String text = result.embedImages(annotateCitations(result.textWithMarkers(), prepared.sources()));
+    if (prepared.strictGrounding() && !prepared.hasContext()) { answers.declined(prepared); return CitationAnnotator.annotate(NO_ANSWER, prepared.sources()); }
+    return rendered(prepared, answers.generate(prepared), feedbackBase);
+  }
+
+  private String rendered(AnswerService.Prepared prepared, AnswerService.Result result, String feedbackBase) {
+    String text = result.embedImages(CitationAnnotator.annotate(result.textWithMarkers(), prepared.sources()));
     return withRatingLink(prepared, result.text(), text, feedbackBase);
+  }
+
+  /**
+   * The answer to a streaming client. Where nothing needs the complete answer first it is sent as the model writes it, its
+   * citation markers turned into superscripts on the way; the reference list and the rating link follow in a last chunk, since
+   * both depend on the whole answer. Otherwise, because answer verification may still replace or block the text, the answer is
+   * generated first and arrives in one chunk, as it does for a client that does not stream.
+   */
+  private void streamAnswer(
+      SseStream stream, String id, String model, AnswerService.Prepared prepared, String feedbackBase)
+      throws Exception {
+    if (prepared.strictGrounding() && !prepared.hasContext()) {
+      content(stream, id, model, answerText(prepared, feedbackBase));
+      return;
+    }
+    var annotator = new CitationAnnotator(prepared.sources());
+    var result = answers.generate(prepared, piece -> content(stream, id, model, annotator.push(piece)));
+    content(
+        stream,
+        id,
+        model,
+        result.streamed()
+            ? withRatingLink(prepared, result.text(), annotator.finish(), feedbackBase)
+            : rendered(prepared, result, feedbackBase));
+  }
+
+  /** One content chunk; a client that is gone ends the answer instead of letting the model write on. */
+  private static void content(SseStream stream, String id, String model, String text) {
+    if (text == null || text.isEmpty()) return;
+    stream.sendOrCancel(chunk(id, model, new Delta(null, text), null));
   }
 
   /** Appends the rating link when answer feedback is on; {@code answer} is what the ticket records, {@code text} what the client gets. */
@@ -382,85 +445,6 @@ public class OpenAiChatCompletionsController {
 
   private String configuredModel(UUID crateId) {
     return settings.publicAnswerModel(crateId);
-  }
-
-  /**
-   * Turns each {@code [n]} citation marker whose number matches a known source into a Unicode
-   * superscript ({@code ¹}) attached to the preceding word, and appends a reference list of the
-   * cited sources after a horizontal rule.
-   *
-   * <p>The OpenAI schema has no field for a source list, so the citation has to travel inside the
-   * message text. Superscript digits are real characters rather than {@code <sup>} markup on
-   * purpose: the response is a plain string, and how it is displayed is entirely the client's
-   * choice. Markup only renders where the client happens to support it, and an HTML tag that a
-   * client strips or does not interpret would leave literal {@code <sup>[1]</sup>} noise in the
-   * text — worse than no formatting at all. A superscript character displays as a superscript
-   * everywhere, including in clients that render nothing at all.
-   *
-   * <p>The reference list still uses Markdown links, where the failure mode is benign: a client
-   * that does not render Markdown shows the title and URL as readable text.
-   *
-   * <p>Links are built from ContextCrate's own known source URIs, never from anything the model
-   * wrote, so a citation cannot point somewhere the model hallucinated. A marker whose number does
-   * not match any source, or whose source URI is not a plain http(s) link (an unresolvable Git
-   * commit reference, for instance), is left as plain {@code [n]} text and does not appear in the
-   * reference list — there is nothing accurate to point it at.
-   *
-   * <p>Reference list entries keep the citation's own number rather than renumbering sequentially:
-   * if citations 1 and 3 were used but not 2, the list reads {@code [1] ...} then {@code [3] ...}, so
-   * a marker in the body always matches the same number in the list. (A Markdown ordered list would
-   * silently renumber non-consecutive items, which is why this is a plain bracketed list instead.)
-   */
-  private static String annotateCitations(String text, List<AnswerService.Source> sources) {
-    if (text == null || text.isBlank() || sources.isEmpty()) return text;
-    Map<Integer, AnswerService.Source> linkable = new HashMap<>();
-    for (var source : sources)
-      if (sourceLink(source.sourceUri()) != null) linkable.put(source.citation(), source);
-    if (linkable.isEmpty()) return text;
-
-    Matcher matcher = CITATION.matcher(text);
-    StringBuilder body = new StringBuilder();
-    var used = new java.util.TreeSet<Integer>();
-    while (matcher.find()) {
-      int n = Integer.parseInt(matcher.group(2));
-      if (!linkable.containsKey(n)) {
-        matcher.appendReplacement(body, Matcher.quoteReplacement(matcher.group()));
-        continue;
-      }
-      used.add(n);
-      // A footnote mark sits against the word it belongs to, so drop the space the model wrote
-      // before the marker — unless the marker opens a line, where that space is indentation.
-      boolean opensLine = matcher.start() == 0 || text.charAt(matcher.start() - 1) == '\n';
-      matcher.appendReplacement(
-          body, Matcher.quoteReplacement((opensLine ? matcher.group(1) : "") + superscript(n)));
-    }
-    matcher.appendTail(body);
-    if (used.isEmpty()) return body.toString();
-
-    body.append("\n\n---\n\n");
-    for (int n : used) {
-      var source = linkable.get(n);
-      String label = source.title() == null || source.title().isBlank()
-          ? sourceLink(source.sourceUri())
-          : source.title();
-      body.append("[").append(n).append("] [").append(label).append("](")
-          .append(sourceLink(source.sourceUri())).append(")\n");
-    }
-    return body.toString().stripTrailing();
-  }
-
-  /** Renders a citation number with superscript digits, so 12 becomes {@code ¹²}. */
-  private static String superscript(int number) {
-    StringBuilder rendered = new StringBuilder();
-    for (char digit : Integer.toString(number).toCharArray())
-      rendered.append(SUPERSCRIPT_DIGITS[digit - '0']);
-    return rendered.toString();
-  }
-
-  /** Mirrors the dashboard's sourceLink(): unwraps a Git source URI and rejects non-http(s) links. */
-  private static String sourceLink(String sourceUri) {
-    if (sourceUri == null) return null;
-    return tech.wenisch.contextcrate.util.GitWebLinks.viewUrl(sourceUri);
   }
 
   /**
@@ -546,15 +530,6 @@ public class OpenAiChatCompletionsController {
 
   private static int tokens(String text) {
     return text == null ? 0 : text.length() / 4;
-  }
-
-  /** OpenAI streams bare {@code data:} frames with no event name, unlike the native answers API. */
-  private static void send(SseEmitter emitter, Object payload) {
-    try {
-      emitter.send(SseEmitter.event().data(payload));
-    } catch (Exception ignored) {
-      // The client hung up; the emitter is already finished.
-    }
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

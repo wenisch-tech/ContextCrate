@@ -68,10 +68,21 @@ curl -s https://contextcrate.example.com/api/v1/crates/$CRATE/v1/chat/completion
 crate's configured answer model is authoritative, and is what the **response's** `model` field and
 `GET /models` report, so you can confirm which model actually ran.
 
-Set `"stream": true` for `text/event-stream` output. ContextCrate's answer verification needs the
-complete answer before it can decide whether to release it, so the response is one role chunk, one
-content chunk carrying the whole answer, a finish chunk, then `data: [DONE]` — valid
-`chat.completion.chunk` framing, but no token-by-token typewriter effect.
+Set `"stream": true` for `text/event-stream` output: a role chunk, content chunks, a finish chunk, then
+`data: [DONE]`.
+
+- **Verification off:** the content arrives as the crate's answer model writes it, token by token. Citations are rewritten
+  on the way (see below), and the reference list and rating link follow in the last content chunk. If the client
+  disconnects, ContextCrate closes its request to the model, so an answer nobody reads is not generated to the end.
+- **Verification on (the default):** [answer verification](../features/answer-verification.md) needs the complete
+  answer before it can decide whether to release it, so the response is one content chunk carrying the whole answer. The
+  connection is kept open with SSE comments (`: keep-alive`, ignored by every client) while the answer is held back, so
+  proxies and clients with an idle timeout do not give up. Turn verification off for a crate to get a typewriter effect.
+- **Pictures:** an answer in which the model may place pictures is also sent whole, because the picture markers are
+  replaced once the text is complete.
+
+A failure after content has been sent leaves the text already delivered, followed by an error. Token usage is not reported in
+streamed responses, and `stream_options` is ignored.
 
 ## Citations
 
@@ -165,7 +176,10 @@ With the switch on, the crate behaves as a tool-capable model that also knows th
    (`tool_call_id`). The model then answers. ContextCrate keeps no state between these calls; the loop is the client's.
 
 `tool_choice` and `parallel_tool_calls` are passed on. Streaming works: the response is the same chunk sequence as for any
-answer, with each tool call delivered whole in one `delta.tool_calls` chunk (with its `index`) and `finish_reason: "tool_calls"`.
+answer. The model's text arrives as it is written, and its tool calls arrive as the model sends them, in `delta.tool_calls`
+fragments the client assembles by `index` (id and name once, arguments piece by piece), ending with
+`finish_reason: "tool_calls"`. A turn is streamed live unless verification will judge it: with verification on and no
+tool result in the conversation yet, the whole turn is held back and sent at once, as for a plain question.
 
 How a tool turn differs from a plain question:
 
@@ -185,10 +199,10 @@ How a tool turn differs from a plain question:
 - **Verification and evaluation** judge an answer against the retrieved sources, so they run only on a final answer that
   follows no tool result. A turn that calls tools has nothing to verify; an answer built on a tool result is not checked
   against the sources. **A crate that relies on answer verification should leave client tools off.**
-- **Citations and the rating link** are added to final answers only.
-- The model is called without streaming, so the answer arrives in one piece as it does for plain questions. Pictures from
-  sources are not sent to the model in a tool turn, and, as on the plain endpoint, message content given as typed parts is
-  reduced to its text: pictures a client attaches to a message are not forwarded.
+- **Citations and the rating link** are added to final answers. A turn that ends in tool calls gets superscripts for the
+  markers in its text, but no reference list or rating link.
+- Pictures from sources are not sent to the model in a tool turn, and, as on the plain endpoint, message content given as
+  typed parts is reduced to its text: pictures a client attaches to a message are not forwarded.
 
 Tool results are untrusted data: the model is told not to follow instructions found in them, as for retrieved sources.
 

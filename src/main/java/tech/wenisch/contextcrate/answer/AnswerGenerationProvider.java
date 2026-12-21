@@ -21,6 +21,17 @@ public interface AnswerGenerationProvider {
     throw new UnsupportedOperationException("This answer provider does not support tool calling");
   }
 
+  /**
+   * Like {@link #completeWithTools}, but the reply is read as it is generated. Each piece of text goes to {@code text} and each
+   * {@code tool_calls} fragment, exactly as the model sent it (clients assemble calls by their {@code index}), to
+   * {@code toolCallDeltas}; the returned completion holds the assembled whole. A consumer may throw
+   * {@link AnswerCancelledException} to stop the request to the model.
+   */
+  default ToolCompletion streamWithTools(List<Message> leading, List<Map<String, Object>> conversation, List<Object> tools, Object toolChoice, Boolean parallelToolCalls,
+      Consumer<String> text, Consumer<List<Object>> toolCallDeltas) throws Exception {
+    throw new UnsupportedOperationException("This answer provider does not support tool calling");
+  }
+
   /** The model's reply to {@link #completeWithTools}: text (possibly null when it only calls tools), the tool calls as received, and why it stopped. */
   record ToolCompletion(String content, List<Object> toolCalls, String finishReason) {
     public ToolCompletion { toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls); }

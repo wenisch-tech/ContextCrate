@@ -85,6 +85,32 @@ class OpenAiChatCompletionsApiTest {
   private static final String TEXT_REPLY = """
       {"choices":[{"message":{"role":"assistant","content":"The file says hello."},"finish_reason":"stop"}]}""";
 
+  /** The same tool call as {@link #CALL_REPLY}, streamed: name first, then the arguments in two pieces. */
+  private static final String CALL_STREAM = """
+      data: {"choices":[{"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"read_file","arguments":""}}]}}]}
+
+      data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"path\\":"}}]}}]}
+
+      data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"a.txt\\"}"}}]}}]}
+
+      data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+
+      data: [DONE]
+
+      """;
+
+  /** The model's answer once it has the tool's result, streamed in two pieces. */
+  private static final String TEXT_STREAM = """
+      data: {"choices":[{"delta":{"content":"The file says "}}]}
+
+      data: {"choices":[{"delta":{"content":"hello."}}]}
+
+      data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+      data: [DONE]
+
+      """;
+
   private static final String TOOLS = """
       "tools":[{"type":"function","function":{"name":"read_file","description":"Read a file",
       "parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]""";
@@ -92,7 +118,8 @@ class OpenAiChatCompletionsApiTest {
   /**
    * An OpenAI-compatible chat endpoint, which is what ContextCrate's answer provider calls. A plain
    * answer is streamed, as {@code AnswerService.generate} does. A request that carries {@code tools}
-   * is made non-streamed; the stub asks for {@code read_file} until it is shown a tool result, then answers.
+   * is answered as JSON or as SSE according to its {@code stream} flag; the stub asks for {@code read_file}
+   * until it is shown a tool result, then answers.
    */
   private HttpServer stubAnswerProvider() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -112,8 +139,13 @@ class OpenAiChatCompletionsApiTest {
         type = "application/json";
         reply = "{\"error\":{\"message\":\"this model has no function calling\"}}";
       } else if (request.contains("\"tools\":")) {
-        type = "application/json";
-        reply = request.contains("\"role\":\"tool\"") ? TEXT_REPLY : CALL_REPLY;
+        boolean toolResult = request.contains("\"role\":\"tool\"");
+        if (request.contains("\"stream\":true")) {
+          reply = toolResult ? TEXT_STREAM : CALL_STREAM;
+        } else {
+          type = "application/json";
+          reply = toolResult ? TEXT_REPLY : CALL_REPLY;
+        }
       }
       byte[] body = reply.getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().add("Content-Type", type);
@@ -207,19 +239,37 @@ class OpenAiChatCompletionsApiTest {
         .filter(line -> line.startsWith("data:"))
         .map(line -> line.substring(5).trim())
         .toList();
-    assertThat(frames).hasSize(4);
+    // Verification is off, so the answer is relayed as the model produces it: role, two content chunks, finish, [DONE].
+    assertThat(frames).hasSize(5);
     assertThat(frames.getLast()).isEqualTo("[DONE]");
 
     JsonNode role = mapper.readTree(frames.get(0));
     assertThat(role.get("object").asString()).isEqualTo("chat.completion.chunk");
     assertThat(role.get("choices").get(0).get("delta").get("role").asString()).isEqualTo("assistant");
 
-    JsonNode content = mapper.readTree(frames.get(1));
-    assertThat(content.get("choices").get(0).get("delta").get("content").asString())
-        .isEqualTo("Grounded answer.");
+    assertThat(mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("content").asString())
+        .isEqualTo("Grounded ");
+    assertThat(mapper.readTree(frames.get(2)).get("choices").get(0).get("delta").get("content").asString())
+        .isEqualTo("answer.");
 
-    JsonNode finish = mapper.readTree(frames.get(2));
+    JsonNode finish = mapper.readTree(frames.get(3));
     assertThat(finish.get("choices").get(0).get("finish_reason").asString()).isEqualTo("stop");
+  }
+
+  @Test
+  void withVerificationOnTheAnswerIsHeldBackAndSentAsOneContentChunk() throws Exception {
+    jdbc.update("update crate_rag_settings set answer_verification_enabled = true where crate_id = ?", crateId);
+
+    var response = post(crateId, """
+        {"model":"x","stream":true,"messages":[{"role":"user","content":"What is retention?"}]}""", token);
+
+    // The upstream is only asked once; verification itself needs a verifier model this stub does not serve,
+    // so what matters here is that nothing leaves ContextCrate before the whole answer exists.
+    List<String> frames = dataFrames(response);
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(frames.getLast()).isEqualTo("[DONE]");
+    long contentChunks = frames.stream().filter(f -> f.contains("\"content\"")).count();
+    assertThat(contentChunks).isLessThanOrEqualTo(1);
   }
 
   @Test
@@ -383,25 +433,32 @@ class OpenAiChatCompletionsApiTest {
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.headers().firstValue("Content-Type")).get().asString().contains("text/event-stream");
     List<String> frames = dataFrames(response);
-    // role, one tool call, finish, [DONE]: no content chunk, since the model said nothing.
-    assertThat(frames).hasSize(4);
+    // role, the model's three tool-call fragments as they came, finish, [DONE]: no content chunk, the model said nothing.
+    assertThat(frames).hasSize(6);
     assertThat(frames.getLast()).isEqualTo("[DONE]");
     assertThat(mapper.readTree(frames.get(0)).get("choices").get(0).get("delta").get("role").asString()).isEqualTo("assistant");
 
-    JsonNode call = mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("tool_calls").get(0);
-    assertThat(call.get("index").asInt()).isZero();
-    assertThat(call.get("id").asString()).isEqualTo("call_abc");
-    assertThat(call.get("type").asString()).isEqualTo("function");
-    assertThat(call.get("function").get("name").asString()).isEqualTo("read_file");
-    assertThat(mapper.readTree(call.get("function").get("arguments").asString()).get("path").asString()).isEqualTo("a.txt");
+    // A client assembles a call by index: id, type and name once, the arguments by concatenation.
+    JsonNode first = mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("tool_calls").get(0);
+    assertThat(first.get("index").asInt()).isZero();
+    assertThat(first.get("id").asString()).isEqualTo("call_abc");
+    assertThat(first.get("type").asString()).isEqualTo("function");
+    assertThat(first.get("function").get("name").asString()).isEqualTo("read_file");
+    StringBuilder arguments = new StringBuilder();
+    for (int i = 1; i <= 3; i++) {
+      JsonNode fragment = mapper.readTree(frames.get(i)).get("choices").get(0).get("delta").get("tool_calls").get(0);
+      assertThat(fragment.get("index").asInt()).isZero();
+      arguments.append(fragment.get("function").get("arguments").asString());
+    }
+    assertThat(mapper.readTree(arguments.toString()).get("path").asString()).isEqualTo("a.txt");
 
-    JsonNode finish = mapper.readTree(frames.get(2));
+    JsonNode finish = mapper.readTree(frames.get(4));
     assertThat(finish.get("object").asString()).isEqualTo("chat.completion.chunk");
     assertThat(finish.get("choices").get(0).get("finish_reason").asString()).isEqualTo("tool_calls");
   }
 
   @Test
-  void aStreamedFinalAnswerAfterAToolResultIsOneContentChunkThenStop() throws Exception {
+  void aStreamedFinalAnswerAfterAToolResultArrivesAsItIsWrittenThenStops() throws Exception {
     allowClientTools();
 
     var response = post(crateId, "{\"stream\":true," + TOOLS + """
@@ -410,10 +467,12 @@ class OpenAiChatCompletionsApiTest {
         {"role":"tool","tool_call_id":"call_abc","content":"hello"}]}""", token);
 
     List<String> frames = dataFrames(response);
-    assertThat(frames).hasSize(4);
+    assertThat(frames).hasSize(5);
     assertThat(mapper.readTree(frames.get(1)).get("choices").get(0).get("delta").get("content").asString())
-        .isEqualTo("The file says hello.");
-    assertThat(mapper.readTree(frames.get(2)).get("choices").get(0).get("finish_reason").asString()).isEqualTo("stop");
+        .isEqualTo("The file says ");
+    assertThat(mapper.readTree(frames.get(2)).get("choices").get(0).get("delta").get("content").asString())
+        .isEqualTo("hello.");
+    assertThat(mapper.readTree(frames.get(3)).get("choices").get(0).get("finish_reason").asString()).isEqualTo("stop");
     assertThat(frames.getLast()).isEqualTo("[DONE]");
   }
 
