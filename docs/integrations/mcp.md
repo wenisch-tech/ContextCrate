@@ -6,7 +6,8 @@ it found. LiteLLM and Open WebUI both support the Streamable HTTP transport nati
 
 For a plain OpenAI-compatible chat endpoint instead — fewer tools, but works with any OpenAI client
 — see [OpenAI-compatible API](openai.md). That endpoint can also be used by clients that bring their own
-tools, once the crate allows it (see [Tool calling](openai.md#tool-calling)).
+tools, once the crate allows it (see [Tool calling](openai.md#tool-calling)). To build an agent that
+searches a crate and acts with tools of its own, see [Build an agent on a crate](agents.md).
 
 ## Endpoints
 

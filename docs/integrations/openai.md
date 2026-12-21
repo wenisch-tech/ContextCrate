@@ -244,3 +244,4 @@ configured for that crate (see [RAG answer generation](../answers.md)).
 - [MCP server](mcp.md) — an alternative integration for AI applications that speak MCP instead of
   the OpenAI API, with more tools (search, document fetch, listing) than a chat endpoint exposes. A client that can
   attach several MCP servers can use it next to its own, with an ordinary tool-capable model, instead of **Allow client tools**.
+- [Build an agent on a crate](agents.md) — which way to connect an agent to a crate, keeping secrets out of the index, and a starting prompt.

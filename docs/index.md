@@ -81,4 +81,5 @@ Not sure where to begin?
 - **"I want my agent to remember things."** See [Agent memory](features/agent-memory.md).
 - **"I want to connect an assistant or app."** See [MCP](integrations/mcp.md), the
   [OpenAI-compatible endpoint](integrations/openai.md) and the [REST API](api.md).
+- **"I want an agent that uses a crate and acts with tools."** See [Build an agent on a crate](integrations/agents.md).
 - **"Something is wrong."** See [Troubleshooting](troubleshooting.md).
