@@ -22,9 +22,9 @@
         <jsoup.version>1.24.1</jsoup.version>
         <lucene.version>10.6.1</lucene.version>
         <playwright.version>1.66.1</playwright.version>
-        <aws.version>2.61.4</aws.version>
+        <aws.version>2.61.7</aws.version>
         <tika.version>4.3.0</tika.version>
-        <springdoc.version>3.3.0</springdoc.version>
+        <springdoc.version>3.3.1</springdoc.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <djl.version>0.41.0</djl.version>
         <jgit.version>8.0.0.202612020050-r</jgit.version>
@@ -110,7 +110,7 @@
         <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>
         <!-- Tika 4 no longer brings the full OOXML schemas. The tests build real .docx/.xlsx/.pptx files with POI; reading them needs none. -->
-        <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml-full</artifactId><version>6.0.0</version><scope>test</scope></dependency>
+        <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml-full</artifactId><version>6.0.1</version><scope>test</scope></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-test</artifactId><scope>test</scope></dependency>
     </dependencies>
