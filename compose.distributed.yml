@@ -68,7 +68,7 @@ services:
     ports: ["15672:15672"]
     volumes: ["rabbitmq:/var/lib/rabbitmq"]
   rustfs:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     command: /data
     environment: { RUSTFS_ACCESS_KEY: contextcrate, RUSTFS_SECRET_KEY: contextcrate-secret, RUSTFS_ADDRESS: ":9000", RUSTFS_CONSOLE_ADDRESS: ":9001", RUSTFS_CONSOLE_ENABLE: "true" }
     ports: ["9001:9001"]
@@ -79,13 +79,13 @@ services:
     volumes: ["opensearch:/usr/share/opensearch/data"]
   # Optional: start with `--profile qdrant` and set CONTEXTCRATE_INDEX_BACKEND=qdrant CONTEXTCRATE_INDEX_ENDPOINT=http://qdrant:6333
   qdrant:
-    image: qdrant/qdrant:v1.20.3
+    image: qdrant/qdrant:v1.21.0
     profiles: ["qdrant"]
     ports: ["6333:6333"]
     volumes: ["qdrant:/qdrant/storage"]
   # Optional: --profile elasticsearch with CONTEXTCRATE_INDEX_BACKEND=elasticsearch CONTEXTCRATE_INDEX_ENDPOINT=http://elasticsearch:9200 (security is disabled for evaluation)
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.27
     profiles: ["elasticsearch"]
     environment: { discovery.type: single-node, xpack.security.enabled: "false", ES_JAVA_OPTS: "-Xms512m -Xmx512m" }
     volumes: ["elasticsearch:/usr/share/elasticsearch/data"]
