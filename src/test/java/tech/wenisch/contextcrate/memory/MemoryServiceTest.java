@@ -171,6 +171,31 @@ class MemoryServiceTest {
   }
 
   @Test
+  void theSameContentIsStoredOncePerSessionAndRole() {
+    var first = memory.store(crateId, new MemoryService.StoreRequest("same words"));
+    var again = memory.store(crateId, new MemoryService.StoreRequest("same words"));
+    var otherRole = memory.store(crateId, new MemoryService.StoreRequest("same words", null, "assistant", null, null, null));
+    var otherSession = memory.store(crateId, new MemoryService.StoreRequest("same words", "s2", null, null, null, null));
+
+    assertThat(again.id()).isEqualTo(first.id());
+    assertThat(java.util.Set.of(first.id(), otherRole.id(), otherSession.id())).hasSize(3);
+    assertThat(count("normalized_document")).isEqualTo(3);
+  }
+
+  @Test
+  void aNewConversationMayRepeatWhatAnotherSaid() {
+    ragSettings.updateMemorySessions(crateId, true);
+
+    var first = memory.store(crateId, new MemoryService.StoreRequest("hello"));
+    var other = memory.store(crateId, new MemoryService.StoreRequest("hello"));
+    var retry = memory.store(crateId, new MemoryService.StoreRequest("hello", "s1", null, null, null, null));
+
+    assertThat(other.id()).isNotEqualTo(first.id());
+    assertThat(memory.store(crateId, new MemoryService.StoreRequest("hello", "s1", null, null, null, null)).id())
+        .isEqualTo(retry.id());
+  }
+
+  @Test
   void rejectsEmptyAndOversizedContent() {
     assertThatThrownBy(() -> memory.store(crateId, new MemoryService.StoreRequest("  ")))
         .isInstanceOf(IllegalArgumentException.class);

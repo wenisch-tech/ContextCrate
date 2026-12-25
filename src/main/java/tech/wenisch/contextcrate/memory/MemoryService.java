@@ -59,20 +59,44 @@ public class MemoryService {
   /** The most entries that recall in full mode reads. */
   static final int FULL_FETCH_CAP = 1_000;
   private final TokenCounter tokens;
+  private final EntityResolutionService entities;
+  private final MemoryFactService facts;
+  private final MemoryExtractionService extraction;
+  private final MemoryStructureService structure;
+  private final MemoryRecordFinder finder;
 
   /** @param clientTimestamp the client's own time of the entry, kept as metadata */
   public record StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
-      String clientTimestamp) {
+      String clientTimestamp, List<EntityResolutionService.EntityInput> entities,
+      List<MemoryExtractionService.FactInput> facts) {
+    public StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
+        String clientTimestamp, List<EntityResolutionService.EntityInput> entities) {
+      this(content, sessionId, role, tags, idempotencyKey, clientTimestamp, entities, List.of());
+    }
+    public StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
+        String clientTimestamp) {
+      this(content, sessionId, role, tags, idempotencyKey, clientTimestamp, List.of(), List.of());
+    }
     public StoreRequest(String content) {
       this(content, null, null, null, null, null);
     }
     public StoreRequest {
       tags = tags == null ? List.of() : List.copyOf(tags);
+      entities = entities == null ? List.of() : List.copyOf(entities);
+      facts = facts == null ? List.of() : List.copyOf(facts);
     }
   }
 
   /** @param indexed false when the wait for indexing ran out; the entry becomes searchable shortly */
-  public record StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated) {
+  public record StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated,
+      List<EntityResolutionService.Resolved> entities, List<MemoryFactService.Conflict> conflicts) {
+    public StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated,
+        List<EntityResolutionService.Resolved> entities) {
+      this(id, createdAt, indexed, sessionId, sessionCreated, entities, List.of());
+    }
+    public StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated) {
+      this(id, createdAt, indexed, sessionId, sessionCreated, List.of());
+    }
     public StoreResult(UUID id, Instant createdAt, boolean indexed) {
       this(id, createdAt, indexed, null, false);
     }
@@ -141,6 +165,8 @@ public class MemoryService {
       AcquisitionRecordRepository acquisitions, NormalizedDocumentRepository documents, DocumentChunkRepository chunks,
       AuditLogRepository audits, PipelineQueue queue, SearchIndex index, RagSettingsService settings, JdbcTemplate jdbc,
       PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings, MemorySummaryService summaries, TokenCounter tokens,
+      EntityResolutionService entities, MemoryFactService facts, MemoryExtractionService extraction,
+      MemoryStructureService structure, MemoryRecordFinder finder,
       @Value("${contextcrate.memory.max-entry-characters:64000}") int maxEntryCharacters,
       @Value("${contextcrate.memory.store-wait-ms:10000}") long storeWaitMs) {
     this.crates = crates; this.access = access; this.sources = sources; this.jobs = jobs; this.runs = runs;
@@ -149,6 +175,11 @@ public class MemoryService {
     this.embeddings = embeddings;
     this.summaries = summaries;
     this.tokens = tokens;
+    this.entities = entities;
+    this.facts = facts;
+    this.extraction = extraction;
+    this.structure = structure;
+    this.finder = finder;
     this.transaction = new TransactionTemplate(transactionManager);
     this.strategies = strategies.stream().collect(Collectors.toMap(MemoryWriteStrategy::name, Function.identity()));
     this.maxEntryCharacters = maxEntryCharacters;
@@ -171,9 +202,12 @@ public class MemoryService {
     if (strategy == null) throw new IllegalStateException("Unknown memory strategy " + strategyName);
     boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
     boolean sessionCreated = false;
+    // A new conversation (sessions on, no id yet) may legitimately repeat what another one said.
+    String sentSession = request.sessionId() == null || request.sessionId().isBlank() ? "" : request.sessionId();
+    boolean deduplicate = !sessionsOn || !sentSession.isEmpty();
     if (sessionsOn && (request.sessionId() == null || request.sessionId().isBlank())) {
       request = new StoreRequest(request.content(), "sess-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
-          request.role(), request.tags(), request.idempotencyKey(), request.clientTimestamp());
+          request.role(), request.tags(), request.idempotencyKey(), request.clientTimestamp(), request.entities(), request.facts());
       sessionCreated = true;
     }
     String sessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId();
@@ -181,14 +215,57 @@ public class MemoryService {
     StoreResult result = null;
     for (int i = 0; i < records.size(); i++) {
       var record = records.get(i);
-      UUID id = record.idempotencyKey() == null || record.idempotencyKey().isBlank() ? UUID.randomUUID()
-          : stable("memory:" + crateId + ":" + i + ":" + record.idempotencyKey());
+      UUID id;
+      if (record.idempotencyKey() != null && !record.idempotencyKey().isBlank())
+        id = stable("memory:" + crateId + ":" + i + ":" + record.idempotencyKey());
+      else if (deduplicate)
+        id = stable("memory-content:" + crateId + ":" + i + ":"
+            + Hashing.sha256(sentSession + "\0" + (record.role() == null ? "" : record.role()) + "\0" + record.content()));
+      else id = UUID.randomUUID();
       StoreResult saved = save(crateId, id, record);
-      if (result == null) result = new StoreResult(saved.id(), saved.createdAt(), saved.indexed(), sessionId, sessionCreated);
+      var resolved = understand(crateId, id, saved.createdAt(), record);
+      if (result == null)
+        result = new StoreResult(saved.id(), saved.createdAt(), saved.indexed(), sessionId, sessionCreated, resolved,
+            facts.active(crateId) ? facts.conflictsFor(crateId, List.of(id)) : List.of());
     }
     summaries.onStored(crateId, sessionId);
     metrics.time("memory.store.duration", crateId, System.nanoTime() - started);
     return result;
+  }
+
+  /** Resolves the names and records the facts of a saved entry; at most one model call for both. Fail-open. */
+  private List<EntityResolutionService.Resolved> understand(UUID crateId, UUID id, Instant createdAt,
+      StoreRequest record) {
+    String source = settings.current(crateId).getMemoryEntitySource();
+    if ("off".equals(source)) return List.of();
+    try {
+      boolean factsOn = facts.active(crateId);
+      boolean namesDone = entities.done(id), factsDone = !factsOn || facts.done(id);
+      List<EntityResolutionService.EntityInput> names = "server".equals(source) ? List.of() : record.entities();
+      List<MemoryExtractionService.FactInput> stated = "server".equals(source) || !factsOn ? List.of() : record.facts();
+      boolean namesKnown = !names.isEmpty(), factsKnown = !stated.isEmpty();
+      boolean needNames = !namesKnown && !namesDone, needFacts = !factsKnown && !factsDone;
+      if (!"agent".equals(source) && (needNames || needFacts)) {
+        var extracted = extraction.extract(crateId, record.content(), record.role(), structure.types(crateId), needFacts);
+        if (extracted != null) {
+          if (needNames) { names = extracted.entities(); namesKnown = true; }
+          if (needFacts) { stated = extracted.facts(); factsKnown = true; }
+        }
+      }
+      // Every subject of a fact has to be resolved too.
+      var all = new ArrayList<>(names);
+      var known = names.stream().map(n -> EntityNames.normalize(n.name())).collect(Collectors.toSet());
+      if (!factsDone)
+        for (var fact : stated)
+          if (!MemoryFactService.isSelf(fact.subject()) && known.add(EntityNames.normalize(fact.subject())))
+            all.add(new EntityResolutionService.EntityInput(fact.subject(), null, fact.statement()));
+      var resolved = entities.resolve(crateId, id, record.content(), all, namesKnown);
+      if (!factsDone) facts.record(crateId, id, createdAt, stated, factsKnown);
+      return resolved;
+    } catch (RuntimeException e) {
+      log.warn("Reading names and facts failed: crate={}, entry={}: {}", crateId, id, e.toString());
+      return List.of();
+    }
   }
 
   private StoreResult save(UUID crateId, UUID id, StoreRequest record) {
@@ -284,6 +361,66 @@ public class MemoryService {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     return documents.findByIdAndCrateId(id, crateId).filter(MemoryService::isEntry).map(this::entry)
         .orElseThrow(() -> unknown(id));
+  }
+
+  public List<EntityResolutionService.Resolved> entitiesOf(UUID crateId, UUID entryId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return entities.mentionsOf(crateId, entryId);
+  }
+
+  public List<EntityResolutionService.Entity> entities(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return entities.entities(crateId);
+  }
+
+  public List<EntityResolutionService.Resolved> pendingEntities(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return entities.pending(crateId);
+  }
+
+  /** The user's answer to a pending name; see {@link EntityResolutionService#answer}. */
+  public EntityResolutionService.Resolved resolveEntity(UUID crateId, UUID mentionId, UUID entityId, boolean createNew) {
+    requireMemory(crateId, CrateMember.Role.EDITOR);
+    var resolved = entities.answer(crateId, mentionId, entityId, createNew);
+    facts.attachWaiting(crateId);
+    return resolved;
+  }
+
+  public MemoryFactService.Conflict resolveConflict(UUID crateId, UUID conflictId, UUID currentFactId, boolean bothTrue) {
+    requireMemory(crateId, CrateMember.Role.EDITOR);
+    return facts.resolve(crateId, conflictId, currentFactId, bothTrue);
+  }
+
+  public List<MemoryFactService.Conflict> openConflicts(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return facts.openConflicts(crateId);
+  }
+
+  /** Every fact of the crate, current and past. */
+  public List<MemoryFactService.Fact> allFacts(UUID crateId) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    return facts.all(crateId);
+  }
+
+  /** Current facts and history of whoever {@code name} means; blank or "user" is the human user. */
+  public List<MemoryFactService.Fact> factsAbout(UUID crateId, String name) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    var subjects = facts.subjects(crateId, name);
+    // An unknown name, such as "my dog", is looked up the way recall does it.
+    if (subjects.isEmpty()) {
+      var found = finder.find(crateId, name);
+      subjects = found.named().isEmpty() ? found.possible() : found.named();
+    }
+    return subjects.stream().flatMap(id -> facts.factsOf(crateId, id).stream()).toList();
+  }
+
+  /** The facts to show with recalled entries; in token window mode they stay within the reserved share. */
+  public MemoryFactService.Knowledge factsFor(UUID crateId, List<UUID> entryIds, String query) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    var configured = settings.current(crateId);
+    boolean window = "token-budget".equals(configured.getMemoryMode());
+    return facts.knowledge(crateId, entryIds, query, window ? configured.getMemoryTokenBudget() / 10 : -1,
+        text -> tokens.count(configured.getMemoryTokenizer(), text));
   }
 
   /** Time-ordered browsing straight from the database, with the true total. */
@@ -396,7 +533,9 @@ public class MemoryService {
   private Recalled tokenWindow(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured,
       MemoryScope.Filter filter, String sessionId, String summary, Instant summaryUpdatedAt) {
     String tokenizer = configured.getMemoryTokenizer();
-    int budget = configured.getMemoryTokenBudget();
+    int configuredBudget = configured.getMemoryTokenBudget();
+    // A tenth is kept free for the known facts that recall adds.
+    int budget = configuredBudget - (facts.any(crateId) ? configuredBudget / 10 : 0);
     int summaryTokens = summary == null ? 0 : tokens.count(tokenizer, summary);
     int used = summaryTokens;
     List<UUID> selected = new ArrayList<>();
@@ -437,7 +576,7 @@ public class MemoryService {
     var matches = selected.stream().map(found::get).filter(java.util.Objects::nonNull)
         .map(document -> new Match(entry(document), document.getBody(), 0f)).toList();
     return new Recalled("token-budget", sessionId, summary, summaryUpdatedAt, matches,
-        new TokenWindow(used, budget, tokenizer, Math.max(0, total - selected.size()), exceeds, summaryTokens));
+        new TokenWindow(used, configuredBudget, tokenizer, Math.max(0, total - selected.size()), exceeds, summaryTokens));
   }
 
   /** The sessions of a memory crate, newest activity first, for the memory page. */
@@ -533,13 +672,17 @@ public class MemoryService {
       audits.save(new AuditLog(crateId, actor(), "MEMORY_FORGET", id.toString(), "Memory entry deleted"));
       return true;
     }));
+    if (deleted) {
+      facts.prune(crateId);
+      entities.prune(crateId);
+    }
     index.delete(crateId, id);
     if (!deleted) throw unknown(id);
     metrics.count("memory.forget.count", crateId);
     log.info("Memory entry forgotten: crate={}, entry={}", crateId, id);
   }
 
-  private void requireMemory(UUID crateId, CrateMember.Role role) {
+  void requireMemory(UUID crateId, CrateMember.Role role) {
     if (role == CrateMember.Role.VIEWER) access.require(crateId, role);
     else access.requireMutable(crateId, role);
     var crate = crates.findById(crateId).orElseThrow();
@@ -610,7 +753,7 @@ public class MemoryService {
     return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
   }
 
-  private static String actor() {
+  static String actor() {
     var authentication = SecurityContextHolder.getContext().getAuthentication();
     if (authentication == null) return "system";
     return authentication.getPrincipal() instanceof ApiKeyPrincipal key ? key.name() : authentication.getName();

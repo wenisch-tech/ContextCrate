@@ -8,11 +8,12 @@ import org.junit.jupiter.api.Test;
 
 class McpMemoryToolCatalogTest {
   @Test
-  void advertisesExactlyTheFiveMemoryToolsWithObjectSchemas() {
+  void advertisesExactlyTheEightMemoryToolsWithObjectSchemas() {
     var tools = new McpMemoryToolCatalog().tools();
 
     assertThat(tools).extracting(tool -> tool.get("name"))
-        .containsExactly("memory_store", "memory_recall", "memory_get", "memory_list", "memory_forget");
+        .containsExactly("memory_store", "memory_recall", "memory_get", "memory_list", "memory_forget",
+            "memory_resolve_entity", "memory_resolve_conflict", "memory_facts");
     for (var tool : tools) {
       var schema = (Map<?, ?>) tool.get("inputSchema");
       assertThat(schema.get("type")).isEqualTo("object");

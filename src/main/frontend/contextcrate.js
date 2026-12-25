@@ -50,6 +50,43 @@ Alpine.store('theme', {
 });
 
 Alpine.data('knowledgeGraph', knowledgeGraph);
+// Memory > Structure: the types of a memory crate and their fields, saved as one document.
+Alpine.data('memoryStructure', () => ({
+  types: [],
+  usage: { records: {}, facts: {} },
+  editable: false,
+  next: 0,
+  init() {
+    this.usage = JSON.parse(this.$root.dataset.usage);
+    this.editable = !!this.$root.querySelector('form[data-owner]');
+    this.types = JSON.parse(this.$root.dataset.types).map((type) => this.keyed(type));
+  },
+  keyed(type) {
+    return { ...type, id: this.next++, fields: type.fields.map((field) => ({ ...field, id: this.next++ })) };
+  },
+  records(type) { return this.usage.records[type.type] || 0; },
+  facts(type, field) { return this.usage.facts[`${type.type}.${field.field}`] || 0; },
+  addType() { this.types.push(this.keyed({ type: '', label: '', hint: '', fields: [] })); },
+  removeType(index) {
+    const count = this.records(this.types[index]);
+    if (!count || window.confirm(`Records of this type that become Other: ${count}. Remove it?`)) this.types.splice(index, 1);
+  },
+  addField(type) { type.fields.push({ id: this.next++, field: '', label: '', policy: 'replace' }); },
+  removeField(type, index) {
+    const count = this.facts(type, type.fields[index]);
+    if (!count || window.confirm(`Facts that become plain sentences: ${count}. Remove the field?`)) type.fields.splice(index, 1);
+  },
+  move(type, index, step) {
+    const [field] = type.fields.splice(index, 1);
+    type.fields.splice(index + step, 0, field);
+  },
+  json() {
+    return JSON.stringify(this.types.map(({ id, fields, ...type }) => ({
+      ...type,
+      fields: fields.map(({ id: _, ...field }) => field),
+    })));
+  },
+}));
 
 // Ingestion job: one step at a time, with a summary before saving. The fields are ordinary form fields.
 const SCHEDULES = { '0 * * * *': 'Every hour', '0 7 * * *': 'Every day at 07:00', '0 7 * * 1': 'Mondays at 07:00' };

@@ -99,6 +99,8 @@ public class RagSettingsService {
   @Transactional public RagSettings updateMemory(java.util.UUID crateId,String mode,int lastK){var value=current(crateId);value.updateMemory(mode,lastK);return settings.save(value);}
   @Transactional public RagSettings updateMemoryTokens(java.util.UUID crateId,int budget,String tokenizer){var value=current(crateId);value.updateMemoryTokens(budget,tokenizer);return settings.save(value);}
   @Transactional public RagSettings updateMemorySessions(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateMemorySessions(enabled);return settings.save(value);}
+  @Transactional public RagSettings updateMemoryEntitySource(java.util.UUID crateId,String source){var value=current(crateId);value.updateMemoryEntitySource(source);return settings.save(value);}
+  @Transactional public RagSettings updateMemoryFacts(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateMemoryFacts(enabled);return settings.save(value);}
   @Transactional public RagSettings updateHyde(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateHyde(enabled);return settings.save(value);}
   @Transactional public RagSettings updateImages(java.util.UUID crateId,boolean indexing,boolean description,java.util.UUID visionModelId,int maxPerRun,int maxBytes,int minSize,String skipPatterns){
     var value=current(crateId);

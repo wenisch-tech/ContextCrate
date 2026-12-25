@@ -40,6 +40,14 @@ public class CratePortableService {
   private tech.wenisch.contextcrate.memory.MemoryService memory;
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setMemory(tech.wenisch.contextcrate.memory.MemoryService memory) { this.memory = memory; }
+  private static final com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, java.util.List<java.util.Map<String, Object>>>> ROWS =
+      new com.fasterxml.jackson.core.type.TypeReference<>() {};
+  private tech.wenisch.contextcrate.memory.MemoryFactService facts;
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setFacts(tech.wenisch.contextcrate.memory.MemoryFactService facts) { this.facts = facts; }
+  private tech.wenisch.contextcrate.memory.EntityResolutionService entities;
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEntities(tech.wenisch.contextcrate.memory.EntityResolutionService entities) { this.entities = entities; }
   private final RuntimeProviderSettings providers;
   private final PipelineQueue queue;
   private final PropositionEvaluationRepository propositionEvaluations;private final ChunkPropositionRepository propositions;
@@ -87,6 +95,8 @@ public class CratePortableService {
     data.set("propositionEvaluations",mapper.valueToTree(propositionEvaluations.findByCrateId(crateId)));
     data.set("propositions",mapper.valueToTree(propositions.findByCrateId(crateId)));
     data.set("rag", mapper.valueToTree(rag.current(crateId)));
+    if (entities != null) data.set("memoryEntities", mapper.valueToTree(entities.export(crateId)));
+    if (facts != null) data.set("memoryFacts", mapper.valueToTree(facts.export(crateId)));
     // Display variants: a crate on an administrator-managed model must not leak its endpoint into an export.
     var embedding = providers.displayEmbedding(crateId);
     var reranking = providers.displayReranking(crateId);
@@ -277,6 +287,12 @@ public class CratePortableService {
       value.assignCrate(crateId); results.save(value);
     }
     restoreSettings(crateId, data);
+    if (entities != null && data.hasNonNull("memoryEntities")) {
+      documents.flush(); // names and facts are restored with plain JDBC and reference the entries
+      var entityIds = entities.restore(crateId, mapper.convertValue(data.get("memoryEntities"), ROWS), documentIds);
+      if (facts != null && data.hasNonNull("memoryFacts"))
+        facts.restore(crateId, mapper.convertValue(data.get("memoryFacts"), ROWS), documentIds, entityIds);
+    }
     if (memory != null && "MEMORY".equals(kind)) memory.backfillSessions(crateId);
     for (NormalizedDocument document : documents.findByCrateId(crateId))
       queue.publish(PipelineMessage.create(crateId, PipelineTypes.WorkStage.INDEX,
@@ -355,6 +371,8 @@ public class CratePortableService {
     rag.updateMemory(crateId,textOr(r,"memoryMode","smart"),r.path("memoryLastK").asInt(6));
     if(r.has("memoryTokenizer"))rag.updateMemoryTokens(crateId,r.path("memoryTokenBudget").asInt(4000),r.path("memoryTokenizer").asText());
     rag.updateMemorySessions(crateId,r.path("memorySessionsEnabled").asBoolean(false));
+    rag.updateMemoryEntitySource(crateId,textOr(r,"memoryEntitySource","both"));
+    rag.updateMemoryFacts(crateId,r.path("memoryFactsEnabled").asBoolean(false));
     rag.updateAdaptiveRetrieval(crateId,r.path("adaptiveRetrievalEnabled").asBoolean(false));
     rag.updateGraphRag(crateId,r.path("graphExtractionEnabled").asBoolean(false),r.path("graphRetrievalEnabled").asBoolean(false),textOr(r,"graphSearchMode","auto"));
     rag.updateHierarchical(crateId,r.path("hierarchicalEnabled").asBoolean(false),r.path("hierarchicalTopK").asInt(RagSettingsService.DEFAULT_HIERARCHICAL_TOP_K));

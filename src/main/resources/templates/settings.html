@@ -310,6 +310,18 @@
               <p class="field-help">Between 1 and 100. One entry is one stored message.</p>
             </div>
             <div class="setting-row"><label for="memory-sessions"><strong>Sessions</strong><span>The agent is told to pass a session id with every call. When it sends none, the server creates one and returns it. Recall in the modes Full and Last K then reads one conversation. Smart search does not filter by session.</span></label><span class="switch"><input type="checkbox" id="memory-sessions" name="sessionsEnabled" th:checked="${rag.memorySessionsEnabled}"><span></span></span></div>
+            <div class="field">
+              <label class="field-label" for="memory-entity-source">Name resolution</label>
+              <select class="input" id="memory-entity-source" name="memoryEntitySource">
+                <option value="both" th:selected="${rag.memoryEntitySource == 'both'}">Agent and server: the answer model reads entries that arrive without names</option>
+                <option value="agent" th:selected="${rag.memoryEntitySource == 'agent'}">Agent only: resolve the names the agent passes</option>
+                <option value="server" th:selected="${rag.memoryEntitySource == 'server'}">Server only: the answer model reads every new entry</option>
+                <option value="off" th:selected="${rag.memoryEntitySource == 'off'}">Off</option>
+              </select>
+              <p class="field-help">Names in new entries are matched to known people and things. When unsure, the agent is told to ask the user, and the question also appears on the Memory page. Model calls make storing slower and send the text to the answer model.</p>
+            </div>
+            <div class="setting-row"><label for="memory-facts"><strong>Facts and conflicts</strong><span>Lasting facts are kept per person and thing. A newer one replaces the old or asks you, and recall shows what holds now. Entries are never changed. Needs name resolution; model calls make storing slower.</span></label><span class="switch"><input type="checkbox" id="memory-facts" name="memoryFactsEnabled" th:checked="${rag.memoryFactsEnabled}"><span></span></span></div>
+            <p class="field-help">Which types exist and which fields they have is set under <a class="underline" th:href="@{/crates/{id}/memory(id=${crate.id},tab='structure')}">Memory &rsaquo; Structure</a>.</p>
             <fieldset class="space-y-3" x-show="mode!=='smart'" x-cloak>
               <div class="setting-row"><label for="memory-summary"><strong>Summary memory</strong><span>New messages wait in a buffer. When the buffer is full, a model folds it into a short structured summary (facts, decisions, open questions); recall then returns the summary plus the messages since. The raw entries are kept.</span></label><span class="switch"><input type="checkbox" id="memory-summary" name="summaryEnabled" th:checked="${memorySummary.enabled}"><span></span></span></div>
               <div class="field md:max-w-xs"><label class="field-label" for="memory-summary-trigger">Update the summary after (messages)</label><input class="input" id="memory-summary-trigger" name="summaryTriggerMessages" type="number" min="2" max="200" th:value="${memorySummary.triggerMessages}"><p class="field-help">Between 2 and 200. In Last K mode only the newest K buffered messages are shown, so keep this at or below K.</p></div>

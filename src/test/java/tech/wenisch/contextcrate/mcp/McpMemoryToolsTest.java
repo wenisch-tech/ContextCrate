@@ -57,6 +57,52 @@ class McpMemoryToolsTest {
   }
 
   @Test
+  void aPendingNameAsksTheUserAndTheAnswerIsPassedOn() throws Exception {
+    var candidate = new tech.wenisch.contextcrate.memory.EntityResolutionService.Candidate(UUID.randomUUID(),
+        "Anna Müller", "PERSON", List.of("Anna Müller"), List.of());
+    var mention = UUID.randomUUID();
+    var pending = new tech.wenisch.contextcrate.memory.EntityResolutionService.Resolved(mention, UUID.randomUUID(),
+        "Anna", "PERSON", "pending", null, null, List.of(candidate), "Anna called");
+    when(memory.store(any(), any())).thenReturn(new MemoryService.StoreResult(UUID.randomUUID(), Instant.now(), true,
+        null, false, List.of(pending)));
+
+    var result = call("memory_store", "{\"content\":\"Anna called\",\"entities\":[{\"name\":\"Anna\"}]}");
+
+    assertThat(text(result)).contains("Ask the user who \"Anna\" is").contains("Anna Müller").contains(mention.toString());
+
+    when(memory.resolveEntity(crate.getId(), mention, candidate.id(), false)).thenReturn(
+        new tech.wenisch.contextcrate.memory.EntityResolutionService.Resolved(mention, UUID.randomUUID(), "Anna",
+            "PERSON", "linked", candidate.id(), "Anna Müller", List.of(), "Anna called"));
+    var answered = call("memory_resolve_entity",
+        "{\"mentionId\":\"" + mention + "\",\"entityId\":\"" + candidate.id() + "\"}");
+    assertThat(text(answered)).contains("linked to Anna Müller");
+  }
+
+  @Test
+  void recallShowsKnownFactsAndNotesOutdatedEntries() throws Exception {
+    var match = match("I work at Acme");
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of(match)));
+    when(memory.factsFor(any(), any(), any())).thenReturn(new tech.wenisch.contextcrate.memory.MemoryFactService.Knowledge(
+        "- user: employer Corvus\n", Map.of(match.entry().id(), "outdated: employer is now Corvus"), List.of(), 10, false));
+
+    var result = call("memory_recall", "{\"query\":\"work\"}");
+
+    assertThat(text(result)).startsWith("Known facts").contains("employer Corvus")
+        .contains("(outdated: employer is now Corvus)").contains("I work at Acme");
+  }
+
+  @Test
+  void recordsAnswerWhenNoEntryMatches() throws Exception {
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of()));
+    when(memory.factsFor(any(), any(), any())).thenReturn(new tech.wenisch.contextcrate.memory.MemoryFactService.Knowledge(
+        "- Rex: status healthy\n", Map.of(), List.of(), 5, true));
+
+    var result = call("memory_recall", "{\"query\":\"How is Rex?\"}");
+
+    assertThat(text(result)).contains("Rex: status healthy").contains("No memory entry matched");
+  }
+
+  @Test
   void lastKRecallNeedsNoQueryAndShowsOldestFirst() throws Exception {
     when(memory.recallMode(crate.getId())).thenReturn("last-k");
     when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("last-k", List.of(match("newer"), match("older"))));

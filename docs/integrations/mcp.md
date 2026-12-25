@@ -139,16 +139,19 @@ Choose transport "Streamable HTTP", point it at
 ## Memory endpoint
 
 `/api/v1/crates/{crateId}/memory/mcp` serves [agent memory](../features/agent-memory.md). Connecting needs Viewer
-access; `memory_store` and `memory_forget` need Editor. A crate that is not a memory crate answers every tool call
+access; `memory_store`, `memory_forget` and the two `memory_resolve_…` tools need Editor. A crate that is not a memory crate answers every tool call
 with an error. The document endpoints never list these tools.
 
 | Tool | Role | Arguments | Returns |
 | --- | --- | --- | --- |
-| `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp` | `id`, `createdAt`, `indexed` |
-| `memory_recall` | Viewer | `query` (required in smart mode, ignored in the others), `sessionId`, `limit` (8, max 25, smart mode only), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers |
+| `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp`, `entities` (`name`, `type`, `context`), `facts` (`subject`, `field`, `value`, `statement`, `time`) | `id`, `createdAt`, `indexed`, `entities` with their status |
+| `memory_recall` | Viewer | `query` (required in smart mode, ignored in the others), `sessionId`, `limit` (8, max 25, smart mode only), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers, after [known facts](../features/agent-memory.md#records-in-recall) when facts are on |
 | `memory_get` | Viewer | `id` | The whole entry with its metadata |
 | `memory_list` | Viewer | `limit` (25, max 200), `offset`, `order` (`newest`, `oldest`) | `id`, `createdAt`, first 200 characters, and the true total |
 | `memory_forget` | Editor | `id` | Confirmation |
+| `memory_resolve_entity` | Editor | `mentionId` (required), `entityId` or `createNew` | The linked entity of a pending name; see [name resolution](../features/agent-memory.md#name-resolution) |
+| `memory_resolve_conflict` | Editor | `conflictId` (required), `currentFactId` or `bothTrue` | The resolved conflict; see [facts](../features/agent-memory.md#facts-and-conflicting-information) |
+| `memory_facts` | Viewer | `entity` (a name or alias; empty or `user` for the user) | Current facts and their history |
 
 `idempotencyKey` makes a retried call return the existing entry instead of storing a duplicate. `memory_recall`
 returns at most 40,000 characters and says when it left entries out.

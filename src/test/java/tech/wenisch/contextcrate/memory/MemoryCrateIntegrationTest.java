@@ -64,6 +64,91 @@ class MemoryCrateIntegrationTest {
   }
 
   @Test
+  void withoutAnAnswerModelAMemoryCrateStaysOnStandardRetrieval() {
+    Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
+
+    assertThat(jdbc.queryForObject("select retrieval_strategy from crate_rag_settings where crate_id = ?", String.class,
+        crate.getId())).isEqualTo("standard");
+  }
+
+  @Autowired MemoryService memory;
+  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+  tech.wenisch.contextcrate.answer.RagSettingsService ragSettings;
+
+  @Test
+  void withBothProvidersANewMemoryCrateUsesPropositions() {
+    org.mockito.Mockito.doNothing().when(ragSettings).validateProviders(org.mockito.ArgumentMatchers.any());
+
+    Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
+
+    assertThat(jdbc.queryForMap(
+        "select retrieval_strategy, proposition_failure_policy from crate_rag_settings where crate_id = ?", crate.getId()))
+        .containsEntry("retrieval_strategy", "proposition").containsEntry("proposition_failure_policy", "embed-source-chunk");
+  }
+
+  @Test
+  void backupKeepsTheKnownNames() throws Exception {
+    Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
+    memory.store(crate.getId(), new MemoryService.StoreRequest("Anna Müller runs billing", null, null, null, null, null,
+        java.util.List.of(new EntityResolutionService.EntityInput("Anna Müller", "PERSON", null))));
+    memory.store(crate.getId(), new MemoryService.StoreRequest("Anna called", null, null, null, null, null,
+        java.util.List.of(new EntityResolutionService.EntityInput("Anna", "PERSON", null))));
+
+    var bundle = Files.createTempFile("memory-names", ".zip");
+    try {
+      portable.exportTo(crate.getId(), bundle, false);
+      UUID imported = portable.importFrom(bundle).crateId();
+      assertThat(memory.entities(imported)).extracting(EntityResolutionService.Entity::name).containsExactly("Anna Müller");
+      assertThat(memory.pendingEntities(imported)).singleElement()
+          .satisfies(p -> assertThat(p.candidates()).hasSize(1));
+    } finally {
+      Files.deleteIfExists(bundle);
+    }
+  }
+
+  @Test
+  void backupKeepsFactsAndOpenConflicts() throws Exception {
+    Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
+    for (String diet : java.util.List.of("vegetarian", "eats meat"))
+      memory.store(crate.getId(), new MemoryService.StoreRequest("diet " + diet, null, null, null, null, null,
+          java.util.List.of(), java.util.List.of(new MemoryExtractionService.FactInput("user", "diet", diet, "", "current"))));
+
+    var bundle = Files.createTempFile("memory-facts", ".zip");
+    try {
+      portable.exportTo(crate.getId(), bundle, false);
+      UUID imported = portable.importFrom(bundle).crateId();
+      assertThat(memory.factsAbout(imported, "user")).extracting(MemoryFactService.Fact::status)
+          .containsExactly("disputed", "disputed");
+      assertThat(memory.openConflicts(imported)).singleElement()
+          .satisfies(c -> assertThat(c.first().sources()).hasSize(1));
+    } finally {
+      Files.deleteIfExists(bundle);
+    }
+  }
+
+  @Autowired MemoryRecordService records;
+
+  @Test
+  void backupKeepsTheStructureAndHandEdits() throws Exception {
+    Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
+    records.saveStructure(crate.getId(), java.util.List.of(new MemoryStructureService.Type("USER", "Me", "me",
+        java.util.List.of(new MemoryStructureService.Field("shoe_size", "Shoe size", "flag")))));
+    UUID user = records.records(crate.getId(), "", "USER", "name").getFirst().id();
+    records.addFact(crate.getId(), user, "shoe_size", "42", "");
+
+    var bundle = Files.createTempFile("memory-structure", ".zip");
+    try {
+      portable.exportTo(crate.getId(), bundle, false);
+      UUID imported = portable.importFrom(bundle).crateId();
+      assertThat(records.types(imported)).extracting(MemoryStructureService.Type::label).containsExactly("Me");
+      assertThat(memory.factsAbout(imported, "user")).singleElement()
+          .satisfies(f -> assertThat(f.confirmed() && f.manual()).isTrue());
+    } finally {
+      Files.deleteIfExists(bundle);
+    }
+  }
+
+  @Test
   void refusesDocumentSources() {
     Crate crate = crates.create("Memory", null, null, Crate.Kind.MEMORY);
 

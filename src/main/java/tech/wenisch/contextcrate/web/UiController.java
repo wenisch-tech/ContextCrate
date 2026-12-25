@@ -776,13 +776,112 @@ public class UiController {
   }
 
   @GetMapping("/memory")
-  String memory(@PathVariable UUID crateId, Model model) {
+  String memory(@PathVariable UUID crateId, @RequestParam(defaultValue = "records") String tab,
+      @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String type,
+      @RequestParam(defaultValue = "seen") String sort, Model model) {
     access.require(crateId, CrateMember.Role.VIEWER);
+    model.addAttribute("tab", java.util.Set.of("records", "questions", "sessions", "structure").contains(tab) ? tab : "records");
+    model.addAttribute("q", q);
+    model.addAttribute("type", type);
+    model.addAttribute("sort", sort);
+    model.addAttribute("records", memoryRecords.records(crateId, q, type, sort));
+    var types = memoryRecords.types(crateId);
+    model.addAttribute("types", types);
+    model.addAttribute("structureJson", uiJson.writeValueAsString(types));
+    model.addAttribute("usageJson", uiJson.writeValueAsString(memoryRecords.usage(crateId)));
     model.addAttribute("sessions", memoryService.sessions(crateId));
     model.addAttribute("sessionsEnabled", memoryService.sessionsEnabled(crateId));
     model.addAttribute("memoryMode", memoryService.recallMode(crateId));
     model.addAttribute("summaryEnabled", memorySummarySettings.current(crateId).isEnabled());
+    model.addAttribute("entities", memoryService.entities(crateId));
+    model.addAttribute("pendingEntities", memoryService.pendingEntities(crateId));
+    model.addAttribute("conflicts", memoryService.openConflicts(crateId));
     return "memory";
+  }
+
+  @PostMapping("/memory/entities/{mentionId}")
+  String answerEntity(@PathVariable UUID crateId, @PathVariable UUID mentionId,
+      @RequestParam(required = false) UUID entityId, @RequestParam(defaultValue = "false") boolean createNew) {
+    memoryService.resolveEntity(crateId, mentionId, entityId, createNew);
+    return "redirect:/crates/" + crateId + "/memory?tab=questions";
+  }
+
+  @PostMapping("/memory/conflicts/{conflictId}")
+  String answerConflict(@PathVariable UUID crateId, @PathVariable UUID conflictId,
+      @RequestParam(required = false) UUID currentFactId, @RequestParam(defaultValue = "false") boolean bothTrue) {
+    memoryService.resolveConflict(crateId, conflictId, currentFactId, bothTrue);
+    return "redirect:/crates/" + crateId + "/memory?tab=questions";
+  }
+
+  private tech.wenisch.contextcrate.memory.MemoryRecordService memoryRecords;
+  @org.springframework.beans.factory.annotation.Autowired
+  void setMemoryRecords(tech.wenisch.contextcrate.memory.MemoryRecordService value) { this.memoryRecords = value; }
+  private final tools.jackson.databind.json.JsonMapper uiJson = tools.jackson.databind.json.JsonMapper.builder().build();
+
+  @PostMapping("/memory/structure")
+  String saveMemoryStructure(@PathVariable UUID crateId, @RequestParam String structure) {
+    return redirected("/crates/" + crateId + "/memory?tab=structure", () -> memoryRecords.saveStructure(crateId,
+        java.util.Arrays.asList(uiJson.readValue(structure, tech.wenisch.contextcrate.memory.MemoryStructureService.Type[].class))));
+  }
+
+  @PostMapping("/memory/records")
+  String addMemoryRecord(@PathVariable UUID crateId, @RequestParam String name, @RequestParam String type) {
+    try {
+      return "redirect:/crates/" + crateId + "/memory/records/" + memoryRecords.create(crateId, name, type);
+    } catch (IllegalArgumentException | IllegalStateException e) {
+      return "redirect:/crates/" + crateId + "/memory?tab=records&error=" + URLEncoder.encode(e.getMessage(), StandardCharsets.UTF_8);
+    }
+  }
+
+  @GetMapping("/memory/records/{recordId}")
+  String memoryRecord(@PathVariable UUID crateId, @PathVariable UUID recordId, Model model) {
+    access.require(crateId, CrateMember.Role.VIEWER);
+    var card = memoryRecords.card(crateId, recordId);
+    model.addAttribute("card", card);
+    model.addAttribute("types", memoryRecords.types(crateId));
+    var labels = new java.util.HashMap<String, String>();
+    card.fields().forEach(f -> labels.put(f.field(), f.label()));
+    model.addAttribute("fieldLabels", labels);
+    model.addAttribute("isUser", "USER".equals(card.record().type()));
+    model.addAttribute("conflicts", memoryService.openConflicts(crateId).stream()
+        .filter(c -> recordId.equals(c.first().entityId())).toList());
+    return "memory-record";
+  }
+
+  @PostMapping("/memory/records/{recordId}/{action}")
+  String editMemoryRecord(@PathVariable UUID crateId, @PathVariable UUID recordId, @PathVariable String action,
+      @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String type,
+      @RequestParam(defaultValue = "") String alias, @RequestParam(defaultValue = "") String field,
+      @RequestParam(defaultValue = "") String value, @RequestParam(defaultValue = "") String statement,
+      @RequestParam(required = false) UUID factId, @RequestParam(defaultValue = "") String version) {
+    String page = "/crates/" + crateId + "/memory/records/" + recordId;
+    var result = redirected(page, () -> {
+      switch (action) {
+        case "rename" -> memoryRecords.rename(crateId, recordId, name);
+        case "retype" -> memoryRecords.retype(crateId, recordId, type);
+        case "add-alias" -> memoryRecords.addAlias(crateId, recordId, alias);
+        case "remove-alias" -> memoryRecords.removeAlias(crateId, recordId, alias);
+        case "delete" -> memoryRecords.delete(crateId, recordId);
+        case "add-fact" -> memoryRecords.addFact(crateId, recordId, field, value, statement);
+        case "confirm" -> memoryRecords.confirm(crateId, factId, version);
+        case "correct" -> memoryRecords.correct(crateId, factId, version, value, statement);
+        case "end" -> memoryRecords.end(crateId, factId, version);
+        case "delete-fact" -> memoryRecords.deleteFact(crateId, factId, version);
+        default -> throw new IllegalArgumentException("Unknown action " + action);
+      }
+    });
+    return "delete".equals(action) && !result.contains("error=") ? "redirect:/crates/" + crateId + "/memory?tab=records" : result;
+  }
+
+  /** Runs an edit and returns to the page, with the reason when it was refused. */
+  private static String redirected(String page, Runnable work) {
+    String separator = page.contains("?") ? "&" : "?";
+    try {
+      work.run();
+      return "redirect:" + page + separator + "saved";
+    } catch (IllegalArgumentException | IllegalStateException | java.util.NoSuchElementException e) {
+      return "redirect:" + page + separator + "error=" + URLEncoder.encode(String.valueOf(e.getMessage()), StandardCharsets.UTF_8);
+    }
   }
 
   @GetMapping("/memory/session")
@@ -903,12 +1002,16 @@ public class UiController {
       @RequestParam(defaultValue = "10") int summaryTriggerMessages,
       @RequestParam(defaultValue = "") String summaryModelChoice, @RequestParam(defaultValue = "") String summaryBaseUrl,
       @RequestParam(defaultValue = "") String summaryModel, @RequestParam(defaultValue = "") String summaryApiKey,
-      @RequestParam(defaultValue = "120") int summaryTimeoutSeconds) {
+      @RequestParam(defaultValue = "120") int summaryTimeoutSeconds,
+      @RequestParam(defaultValue = "both") String memoryEntitySource,
+      @RequestParam(defaultValue = "false") boolean memoryFactsEnabled) {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     try {
       ragSettings.updateMemory(crateId, memoryMode, memoryLastK);
       ragSettings.updateMemoryTokens(crateId, memoryTokenBudget, memoryTokenizer);
       ragSettings.updateMemorySessions(crateId, sessionsEnabled);
+      ragSettings.updateMemoryEntitySource(crateId, memoryEntitySource);
+      ragSettings.updateMemoryFacts(crateId, memoryFactsEnabled);
       memorySummarySettings.update(crateId, summaryEnabled, summaryTriggerMessages);
       UUID shared = summaryModelChoice.isBlank() || summaryModelChoice.equals("own") ? null : UUID.fromString(summaryModelChoice);
       memorySummarySettings.updateModel(crateId, shared, summaryBaseUrl, summaryModel, summaryApiKey, summaryTimeoutSeconds);

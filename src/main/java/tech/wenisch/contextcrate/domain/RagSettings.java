@@ -112,6 +112,16 @@ public class RagSettings {
   /** Memory crates: how an entry is turned into the records to save. */
   @Column(name="memory_strategy",nullable=false,length=32) private String memoryStrategy="raw";
   public String getMemoryStrategy(){return memoryStrategy;}
+  /** Memory crates: where the names to resolve come from: the agent, the server's answer model, both, or nowhere. */
+  @Column(name="memory_entity_source",nullable=false,length=16) private String memoryEntitySource="both";
+  public String getMemoryEntitySource(){return memoryEntitySource;}
+  public void updateMemoryEntitySource(String source){
+    if(source==null||!java.util.Set.of("both","agent","server","off").contains(source))throw new IllegalArgumentException("memory entity source must be one of both, agent, server, off");
+    this.memoryEntitySource=source;
+  }
+  /** Memory crates: facts about entities are kept and conflicting ones handled. */
+  @Column(name="memory_facts_enabled",nullable=false) private boolean memoryFactsEnabled;
+  public boolean isMemoryFactsEnabled(){return memoryFactsEnabled;} public void updateMemoryFacts(boolean enabled){this.memoryFactsEnabled=enabled;}
   /** Memory crates: what memory_recall returns: all entries (full), the newest K (last-k) or the best matches (smart). */
   @Column(name="memory_mode",nullable=false,length=16) private String memoryMode="smart";
   @Column(name="memory_last_k",nullable=false) private int memoryLastK=6;

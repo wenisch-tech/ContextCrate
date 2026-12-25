@@ -79,7 +79,8 @@ class McpMemoryStreamableHttpTest {
     try (var editor = connect(path, key(crateId, CrateMember.Role.EDITOR));
         var viewer = connect(path, key(crateId, CrateMember.Role.VIEWER))) {
       assertThat(editor.listTools().tools()).extracting(McpSchema.Tool::name).containsExactlyInAnyOrder(
-          "memory_store", "memory_recall", "memory_get", "memory_list", "memory_forget");
+          "memory_store", "memory_recall", "memory_get", "memory_list", "memory_forget",
+          "memory_resolve_entity", "memory_resolve_conflict", "memory_facts");
 
       var stored = call(editor, "memory_store", Map.of("content", "The launch is on Friday."));
       assertThat(stored.isError()).isFalse();

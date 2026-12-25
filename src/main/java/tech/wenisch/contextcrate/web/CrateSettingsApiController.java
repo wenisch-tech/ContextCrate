@@ -111,6 +111,8 @@ public class CrateSettingsApiController {
     rag.updateMemory(crateId,r.memoryMode()==null?c.getMemoryMode():r.memoryMode(),r.memoryLastK()==null?c.getMemoryLastK():r.memoryLastK());
     if(r.tokenBudget()!=null||r.tokenizer()!=null)rag.updateMemoryTokens(crateId,r.tokenBudget()==null?c.getMemoryTokenBudget():r.tokenBudget(),r.tokenizer()==null?c.getMemoryTokenizer():r.tokenizer());
     if(r.sessionsEnabled()!=null)rag.updateMemorySessions(crateId,r.sessionsEnabled());
+    if(r.entitySource()!=null)rag.updateMemoryEntitySource(crateId,r.entitySource());
+    if(r.factsEnabled()!=null)rag.updateMemoryFacts(crateId,r.factsEnabled());
     var s=r.summary();
     if(s!=null){
       var cur=memorySummary.current(crateId);
@@ -125,13 +127,13 @@ public class CrateSettingsApiController {
   }
   @GetMapping("/memory")
   public MemorySettingsView memory(@PathVariable UUID crateId){access.require(crateId,CrateMember.Role.VIEWER);return memoryView(crateId);}
-  private MemorySettingsView memoryView(UUID crateId){var c=rag.current(crateId);return new MemorySettingsView(c.getMemoryMode(),c.getMemoryLastK(),c.getMemoryTokenBudget(),c.getMemoryTokenizer(),tech.wenisch.contextcrate.domain.RagSettings.MEMORY_TOKENIZERS,c.isMemorySessionsEnabled(),memorySummary.view(crateId));}
+  private MemorySettingsView memoryView(UUID crateId){var c=rag.current(crateId);return new MemorySettingsView(c.getMemoryMode(),c.getMemoryLastK(),c.getMemoryTokenBudget(),c.getMemoryTokenizer(),tech.wenisch.contextcrate.domain.RagSettings.MEMORY_TOKENIZERS,c.isMemorySessionsEnabled(),memorySummary.view(crateId),c.getMemoryEntitySource(),c.isMemoryFactsEnabled());}
   private tech.wenisch.contextcrate.memory.MemorySummarySettingsService memorySummary;
   @org.springframework.beans.factory.annotation.Autowired void setMemorySummary(tech.wenisch.contextcrate.memory.MemorySummarySettingsService value){this.memorySummary=value;}
   /** The summary memory settings of a request; null fields keep the stored value. The API key is write-only. */
   public record MemorySummaryRequest(Boolean enabled,Integer triggerMessages,UUID sharedModelId,String baseUrl,String model,String apiKey,Integer timeoutSeconds){}
-  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Integer tokenBudget,String tokenizer,Boolean sessionsEnabled,MemorySummaryRequest summary){}
-  public record MemorySettingsView(String memoryMode,int memoryLastK,int tokenBudget,String tokenizer,java.util.List<String> tokenizers,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary){}
+  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Integer tokenBudget,String tokenizer,Boolean sessionsEnabled,MemorySummaryRequest summary,String entitySource,Boolean factsEnabled){}
+  public record MemorySettingsView(String memoryMode,int memoryLastK,int tokenBudget,String tokenizer,java.util.List<String> tokenizers,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary,String entitySource,boolean factsEnabled){}
   /** Answer feedback: ratings, feedback-weighted retrieval and periodic enrichment. Takes effect immediately. */
   @PutMapping("/rag/feedback")
   public RagSettings updateFeedback(@PathVariable UUID crateId,@RequestBody FeedbackSettingsRequest r){

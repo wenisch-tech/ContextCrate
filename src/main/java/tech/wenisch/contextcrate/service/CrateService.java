@@ -234,11 +234,27 @@ public class CrateService {
   }
 
   /**
-   * The retrieval profile of a memory crate: hybrid search over the verbatim text. Everything that would call a language
-   * model on write (graph, enrichment, summaries, captions, headers) is off already; image indexing has to be switched off.
+   * The retrieval profile of a memory crate: hybrid search over the verbatim text. Graph, enrichment, summaries, captions and
+   * headers are off already; image indexing has to be switched off.
    */
   private void applyMemoryProfile(UUID crateId) {
     jdbc.update("update crate_rag_settings set retrieval_mode = 'hybrid', image_indexing_enabled = false where crate_id = ?", crateId);
+    jdbc.update("update crate_rag_settings set memory_facts_enabled = true where crate_id = ?", crateId);
+    if (ragSettings == null) return;
+    try {
+      ragSettings.validateProviders(crateId);
+    } catch (IllegalArgumentException missing) {
+      return; // Without embeddings and an answer model the crate stays on standard retrieval.
+    }
+    // A memory must never be lost, so an entry whose propositions fail is indexed as it is.
+    jdbc.update("update crate_rag_settings set retrieval_strategy = 'proposition', proposition_failure_policy = 'embed-source-chunk' where crate_id = ?", crateId);
+  }
+
+  private tech.wenisch.contextcrate.answer.RagSettingsService ragSettings;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setRagSettings(tech.wenisch.contextcrate.answer.RagSettingsService ragSettings) {
+    this.ragSettings = ragSettings;
   }
 
   private UUID defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind kind) {

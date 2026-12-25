@@ -1,8 +1,9 @@
 # Agent memory
 
-A **memory crate** stores every entry an AI agent sends, word for word, and returns it by search or by browsing. No
-language model runs when an entry is written: nothing is extracted, summarised, merged or forgotten. The raw log is
-the memory.
+A **memory crate** stores every entry an AI agent sends, word for word, and returns it by search or by browsing. The
+raw log is the memory: nothing in it is summarised, rewritten or forgotten. With an answer model configured, writing an
+entry can call that model to [resolve names](#name-resolution) and to index
+[propositions](retrieval.md). Both work beside the log and never change it.
 
 ## Create a memory crate
 
@@ -16,6 +17,11 @@ curl -X POST https://contextcrate.example.com/api/v1/crates \
 
 The type cannot be changed later. A memory crate has its own members, API keys, index and backends like any other
 crate, and has no document sources. Use **one crate per agent or project**: there are no scopes inside a crate.
+
+When the crate has embeddings and an answer model at creation, it also starts with
+[proposition retrieval](retrieval.md), and an entry whose propositions fail is indexed as it is
+(`embed-source-chunk`). Otherwise it uses standard retrieval, and a model configured later does not switch it.
+Indexing propositions takes two model calls per chunk, so `memory_store` returns `indexed: false` more often.
 
 It starts with hybrid retrieval, and with graph extraction, enrichment, hierarchical retrieval, captions, contextual
 headers, HyDE, query transformation, feedback and image indexing off.
@@ -46,6 +52,145 @@ to 1,500 characters is one chunk; a longer one is split with 200 characters of o
 | --- | --- | --- |
 | `contextcrate.memory.max-entry-characters` | `64000` | Longer entries are rejected. |
 | `contextcrate.memory.store-wait-ms` | `10000` | How long `memory_store` waits for indexing. |
+
+## Writing the same thing twice
+
+A `memory_store` call with the same content, `sessionId` and `role` as an existing entry returns that entry and stores
+nothing. Tags and timestamp are not compared. Two exceptions: with sessions on, a call without a `sessionId` starts a
+new conversation and always stores; and entries written before this behaviour existed, or imported from a backup, are
+not matched. An `idempotencyKey`, when sent, decides instead of the content.
+
+## Name resolution
+
+The people, organisations, projects and things that entries name are matched to stable **entities**, so that "Dr. Anna
+Müller" and "anna muller" are one person. **Settings → Memory → Name resolution** (API: `entitySource` in
+`settings/memory`) chooses where the names come from:
+
+| Value | Names come from |
+| --- | --- |
+| `both` (default) | The `entities` argument of `memory_store`; if the agent sends none, the answer model reads the entry. |
+| `agent` | Only the `entities` argument. No model call for extraction. |
+| `server` | Only the answer model, for every new entry. |
+| `off` | Nowhere. |
+
+For each name:
+
+1. It is normalized: case, accents, punctuation and leading titles (Dr, Prof, Herr, Frau, Mr, Mrs, Ms) do not matter.
+2. It is compared with the known names and aliases of the same type.
+3. Equal and similar names (spelled alike, or one part of the other) are candidates. The answer model compares the
+   contexts of each and answers *same*, *different* or *unsure*.
+4. No candidate, or all different: a new entity. Exactly one *same*: linked, and the spelling is learned as an alias.
+   Otherwise the name stays **pending**. Without an answer model, only a single equal name is linked.
+
+A pending name never delays or blocks the entry. `memory_store` tells the agent to ask the user, who is meant is
+recorded with `memory_resolve_entity`, and open questions are also listed on the **Memory** page (REST:
+`GET /api/v1/crates/{crateId}/memory/entities` and
+`POST /api/v1/crates/{crateId}/memory/entity-mentions/{mentionId}/resolve` with `entityId` or `createNew`).
+
+Model errors never fail a store; repeating the call tries again. Resolution runs while the agent waits, so model calls
+add to the time of `memory_store`, and entry text is sent to the answer model. Recall does not filter or rank entries by
+entity, two existing entities cannot be merged by hand, and entries stored earlier are not processed. Recall does look up the
+names in the query to add [their facts](#records-in-recall).
+
+## Facts and conflicting information
+
+A memory crate can keep lasting **facts** about the user and about the [names](#name-resolution) it knows, and decide
+what happens when a new one disagrees with a stored one. New memory crates have this on; for older ones switch on
+**Settings → Memory → Facts and conflicts** (API: `factsEnabled`). It needs name resolution. Entries are never changed.
+
+Facts come from the `facts` argument of `memory_store`, or from the answer model, following the **Name resolution**
+source (`agent`, `server` or `both`). The model reads names and facts in one call.
+
+A fact either has a **field** or is a loose sentence. The fields depend on the [type](#types-and-fields) of its subject,
+and each field has a policy:
+
+| Policy | A different value |
+| --- | --- |
+| `replace` | The new value is current, the old one moves to history. |
+| `keep` | The same, and recall keeps showing the old one as "formerly". |
+| `flag` | Both are disputed until the user answers. |
+
+- Saying the same thing again only adds a source. Something stated about the past ("I used to work at Acme") goes to
+  history without replacing anything; something that ended ("I left Corvus") closes the current value.
+- A changed policy applies to new facts only.
+- **Loose facts** are compared in the background with the other loose facts about the same subject (at most 20). The
+  model may merge them, retire the older one or open a conflict. Unclear answers change nothing. This judgement can be
+  wrong; field facts are compared without a model.
+- `memory_store` and `memory_recall` report open conflicts and tell the agent to ask. The answer is recorded with
+  `memory_resolve_conflict`, or on the **Memory** page, whose [records](#records-what-is-known-about-a-name) show facts and their history. `memory_facts` returns
+  what is and was true about someone.
+- `memory_recall` adds a block of known facts and marks entries that say something outdated. In token window mode a
+  tenth of the budget is kept for this.
+- A fact about a pending name takes effect once the name is answered.
+- REST: `GET /api/v1/crates/{crateId}/memory/facts` and
+  `POST /api/v1/crates/{crateId}/memory/conflicts/{conflictId}/resolve` with `currentFactId` or `bothTrue`.
+
+Facts about "I" belong to one built-in subject, so use one memory crate per user. Entries stored before facts were on
+are not processed. Because a stored entry can replace a fact, so can poisoned content; history and sources show where a
+value came from.
+
+## Records: what is known about a name
+
+The **Memory** page has four tabs: **Records**, **Open questions**, **Sessions** and **Structure**. A record is one
+name with its type, aliases, facts, first and last mention, number of mentions, and for every fact the entries it came
+from. The user has a record of their own.
+
+### Types and fields
+
+Each record has a type, and the type decides which fields its facts can have. Every memory crate starts with these
+(`R` replace, `K` keep, `F` flag):
+
+| Type | Fields |
+| --- | --- |
+| User | employer R, job title R, residence R, phone R, email R, language R, relationship status K, diet F, birthday F |
+| Person | employer R, job title R, residence R, phone R, email R, relation to the user R, birthday F |
+| Organization | industry R, website R, headquarters R, contact person R |
+| Project | status R, owner R, deadline R, repository R |
+| Product / system | version R, owner R, environment R, URL R |
+| Place | address R, country F |
+
+Owners change types and fields on the **Structure** tab (REST: `GET`/`PUT
+/api/v1/crates/{crateId}/memory/structure`, where `PUT` sends the whole list). A type has a label and a hint that tells
+the answer model when to use it. A name whose type is not on the list is **Other**, which has no fields; it takes a real
+type when a later entry names it with one. The User type cannot be removed.
+
+No fact is lost by a change: removing a field turns its facts into loose sentences, and removing a type turns its
+records into Other. A changed policy applies to new facts only.
+
+### Correcting by hand
+
+Editors and owners can open a record to rename it, change its type, add or remove aliases, add a record, and for each
+fact:
+
+| Action | Effect |
+| --- | --- |
+| Add | A new fact, marked as confirmed. |
+| Confirm | Marks the stored value as right. |
+| Correct | The old value was never true: recall no longer shows it, and its entries get the note "corrected". |
+| No longer true | Moves the fact to history. |
+| Delete | Removes the fact. |
+
+**A confirmed fact is never replaced silently.** A different value, or a statement that it has ended, opens a conflict
+whatever the field's policy. An edit is refused if the fact changed since the page was opened, and every edit writes an
+audit log row without the value. A record can only be deleted while no entry mentions it.
+
+The same actions exist in REST under `/api/v1/crates/{crateId}/memory`: `records` and `records/{id}` (`GET`, `POST`,
+`PATCH`, `DELETE`), `records/{id}/aliases`, `records/{id}/facts`, and `facts/{factId}` with `/confirm`, `/correct`,
+`/end` or `DELETE`. Changes to a fact carry the `version` that was read.
+
+### Records in recall
+
+With facts on, `memory_recall` puts the records that matter in front of the entries:
+
+1. Names and aliases that occur in the query as whole words (at most five records).
+2. If none does, the up to two records whose text is clearly closer to the query than the rest, shown as possibly
+   relevant. This needs embeddings, can miss or pick the wrong record, and sees a change only after the background job
+   has embedded it.
+3. The user, and the names linked to the returned entries.
+4. Up to 50 other names on record, so that the agent can ask with `memory_facts`.
+
+Open conflicts come first. The block is limited to 2,000 characters, and in token window mode to a tenth of the budget.
+The query does not change which entries Last K, Token window and Full return.
 
 ## Memory mode
 
@@ -83,7 +228,8 @@ The summary model is chosen like the answer model: a shared answer model, or an 
 
 ## Deleting
 
-`memory_forget` permanently deletes an entry, its chunks and its index records, and writes a `MEMORY_FORGET` audit
+`memory_forget` permanently deletes an entry, its chunks and its index records, the names only it mentioned, the facts only it supported (what they had replaced becomes current again; facts typed by hand, aliases added by hand
+and records added by hand stay, but a fact that was only confirmed goes with its entry), and writes a `MEMORY_FORGET` audit
 log row. Bookkeeping rows remain (time, size and a SHA-256 hash of the text, not the text itself).
 
 ## Things to know
@@ -98,6 +244,8 @@ log row. Bookkeeping rows remain (time, size and a SHA-256 hash of the text, not
   work for the crate.
 
 ## Measurements
+
+These were taken with standard retrieval, without name resolution and without facts.
 
 Measured on one developer machine with the default local embedding model (`multilingual-e5-small`), H2 as the
 database, and pgvector 0.8.7 / Qdrant 1.15 in local containers. The data is **synthetic**: treat the figures as a

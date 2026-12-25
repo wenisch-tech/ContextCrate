@@ -33,6 +33,7 @@ class MemoryPagesTest {
   @Autowired org.springframework.web.context.WebApplicationContext context;
   MockMvc mvc;
   @Autowired MemoryService memory;
+  @Autowired MemoryRecordService records;
   @Autowired CrateService crates;
   @Autowired JdbcTemplate jdbc;
 
@@ -62,6 +63,74 @@ class MemoryPagesTest {
     assertThat(page.getContentAsString()).contains("hello");
     var settings = mvc.perform(get("/crates/" + crateId + "/settings").with(authentication(auth))).andReturn().getResponse().getContentAsString();
     assertThat(settings).contains("memory-summary-trigger").contains("name=\"sessionsEnabled\"");
+  }
+
+  @Test
+  void openNameQuestionsAreShownAndCanBeAnswered() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID crateId = crates.create("Names", null, null, Crate.Kind.MEMORY).getId();
+    for (String name : List.of("Anna Müller", "Anna"))
+      memory.store(crateId, new MemoryService.StoreRequest(name + " called", null, null, null, null, null,
+          List.of(new EntityResolutionService.EntityInput(name, "PERSON", null))));
+    var mention = memory.pendingEntities(crateId).getFirst();
+
+    var page = mvc.perform(get("/crates/" + crateId + "/memory").with(authentication(auth))).andReturn().getResponse();
+    assertThat(page.getStatus()).as(page.getContentAsString()).isEqualTo(200);
+    assertThat(page.getContentAsString()).contains("Open name questions").contains("Same as Anna Müller").contains("Anna Müller");
+
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    mvc.perform(post("/crates/" + crateId + "/memory/entities/" + mention.mentionId()).with(authentication(auth)).with(csrf())
+        .param("entityId", mention.candidates().getFirst().id().toString()));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    assertThat(memory.pendingEntities(crateId)).isEmpty();
+  }
+
+  @Test
+  void factsAndConflictsAreShownAndFieldsAreSaved() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID crateId = crates.create("Facts", null, null, Crate.Kind.MEMORY).getId();
+    for (String diet : List.of("vegetarian", "eats meat"))
+      memory.store(crateId, new MemoryService.StoreRequest("diet " + diet, null, null, null, null, null, List.of(),
+          List.of(new MemoryExtractionService.FactInput("user", "diet", diet, "", "current"))));
+    var conflict = memory.openConflicts(crateId).getFirst();
+
+    var page = mvc.perform(get("/crates/" + crateId + "/memory").with(authentication(auth))).andReturn().getResponse();
+    assertThat(page.getStatus()).as(page.getContentAsString()).isEqualTo(200);
+    assertThat(page.getContentAsString()).contains("Conflicting facts").contains("eats meat");
+
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    mvc.perform(post("/crates/" + crateId + "/memory/conflicts/" + conflict.id()).with(authentication(auth)).with(csrf())
+        .param("bothTrue", "true"));
+    mvc.perform(post("/crates/" + crateId + "/memory/structure").with(authentication(auth)).with(csrf())
+        .param("structure", "[{\"type\":\"USER\",\"label\":\"User\",\"fields\":[{\"field\":\"\",\"label\":\"Pets, plural\",\"policy\":\"keep\"}]}]"));
+    var structure = mvc.perform(get("/crates/" + crateId + "/memory").param("tab", "structure").with(authentication(auth)))
+        .andReturn().getResponse();
+    assertThat(structure.getStatus()).as(structure.getContentAsString()).isEqualTo(200);
+    assertThat(structure.getContentAsString()).contains("Pets, plural").contains("memoryStructure");
+    var settings = mvc.perform(get("/crates/" + crateId + "/settings").with(authentication(auth))).andReturn().getResponse();
+    assertThat(settings.getStatus()).as(settings.getContentAsString()).isEqualTo(200);
+    assertThat(settings.getContentAsString()).contains("memoryFactsEnabled");
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    assertThat(memory.openConflicts(crateId)).isEmpty();
+
+    // The record card: add, correct and confirm through the forms.
+    UUID user = records.records(crateId, "", "USER", "name").getFirst().id();
+    String card = "/crates/" + crateId + "/memory/records/" + user;
+    mvc.perform(post(card + "/add-fact").with(authentication(auth)).with(csrf()).param("statement", "Has a dog called Rex."));
+    var shown = mvc.perform(get(card).with(authentication(auth))).andReturn().getResponse();
+    assertThat(shown.getStatus()).as(shown.getContentAsString()).isEqualTo(200);
+    assertThat(shown.getContentAsString()).contains("Has a dog called Rex.").contains("entered by hand").contains("No longer true");
+    var refused = mvc.perform(post(card + "/rename").with(authentication(auth)).with(csrf()).param("name", "Bob"))
+        .andReturn().getResponse();
+    assertThat(refused.getRedirectedUrl()).contains("error=");
   }
 
   @Test
