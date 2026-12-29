@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tech.wenisch.contextcrate.answer.AnswerGenerationProvider;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.config.CrateContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,12 +56,12 @@ public class EntityResolutionService {
 
   private final JdbcTemplate jdbc;
   private final AnswerGenerationProvider llm;
-  private final RagSettingsService settings;
+  private final MemorySettingsService settings;
   private final TransactionTemplate transaction;
   private final MemoryStructureService structure;
   private final JsonMapper mapper = JsonMapper.builder().build();
 
-  public EntityResolutionService(JdbcTemplate jdbc, AnswerGenerationProvider llm, RagSettingsService settings,
+  public EntityResolutionService(JdbcTemplate jdbc, AnswerGenerationProvider llm, MemorySettingsService settings,
       PlatformTransactionManager transactionManager, MemoryStructureService structure) {
     this.structure = structure;
     this.jdbc = jdbc;
@@ -81,7 +80,7 @@ public class EntityResolutionService {
     List<Resolved> failed = new ArrayList<>();
     var created = new java.util.HashSet<UUID>();
     try {
-      if ("off".equals(settings.current(crateId).getMemoryEntitySource())) return List.of();
+      if ("off".equals(settings.current(crateId).getEntitySource())) return List.of();
       Map<String, Mention> mentions = new LinkedHashMap<>();
       for (var input : names) {
         if (mentions.size() == MAX_ENTITIES) break;
@@ -219,7 +218,8 @@ public class EntityResolutionService {
     locked(crateId, () -> {
       jdbc.update("delete from memory_entity where crate_id = ? and not exists"
           + " (select 1 from memory_entity_mention m where m.entity_id = memory_entity.id) and not exists"
-          + " (select 1 from memory_fact f where f.entity_id = memory_entity.id) and manual = false and not exists"
+          + " (select 1 from memory_fact f where f.entity_id = memory_entity.id or f.object_entity_id = memory_entity.id)"
+          + " and manual = false and not exists"
           + " (select 1 from memory_entity_alias a where a.entity_id = memory_entity.id and a.manual = true)", crateId);
       jdbc.update("delete from memory_entity_alias where crate_id = ? and manual = false and not exists (select 1 from memory_entity_mention m"
           + " where m.entity_id = memory_entity_alias.entity_id and m.normalized_name = memory_entity_alias.normalized_alias)",

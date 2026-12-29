@@ -104,16 +104,34 @@ public class CrateSettingsApiController {
     return providers(crateId);
   }
   public record FeedbackSettingsRequest(boolean enabled,Integer linkTtlHours,boolean retrievalEnabled,Integer maxPerDocument,boolean enrichmentEnabled,Integer intervalHours,Integer minQuality,Integer minRelevance,Boolean requiresApproval){}
-  /** Memory crates: what memory_recall returns. Takes effect immediately. */
+  /**
+   * Memory crates: the memory's own settings and the retrieval settings it shares with RAG crates. Fields that are not
+   * sent keep their value. All but a changed retrieval strategy take effect immediately.
+   */
   @PutMapping("/memory")
   public MemorySettingsView updateMemory(@PathVariable UUID crateId,@RequestBody MemorySettingsRequest r){
     access.requireMutable(crateId,CrateMember.Role.OWNER);
-    var c=rag.current(crateId);
-    rag.updateMemory(crateId,r.memoryMode()==null?c.getMemoryMode():r.memoryMode(),r.memoryLastK()==null?c.getMemoryLastK():r.memoryLastK());
-    if(r.tokenBudget()!=null||r.tokenizer()!=null)rag.updateMemoryTokens(crateId,r.tokenBudget()==null?c.getMemoryTokenBudget():r.tokenBudget(),r.tokenizer()==null?c.getMemoryTokenizer():r.tokenizer());
-    if(r.sessionsEnabled()!=null)rag.updateMemorySessions(crateId,r.sessionsEnabled());
-    if(r.entitySource()!=null)rag.updateMemoryEntitySource(crateId,r.entitySource());
-    if(r.factsEnabled()!=null)rag.updateMemoryFacts(crateId,r.factsEnabled());
+    boolean rebuildNeeded=false;
+    if(r.retrievalMode()!=null||r.retrievalStrategy()!=null||r.propositionFailurePolicy()!=null||r.fusionVectorWeight()!=null||r.indexingMaxParallelRequests()!=null){
+      var current=rag.current(crateId);
+      String strategy=r.retrievalStrategy()==null?current.getRetrievalStrategy():r.retrievalStrategy();
+      String policy=r.propositionFailurePolicy()==null?current.getPropositionFailurePolicy():r.propositionFailurePolicy();
+      rebuildNeeded=!strategy.equals(current.getRetrievalStrategy())||!policy.equals(current.getPropositionFailurePolicy());
+      rag.updateRetrieval(crateId,r.retrievalMode()==null?current.getRetrievalMode():r.retrievalMode(),strategy,policy,
+          r.fusionVectorWeight()==null?current.getFusionVectorWeight():r.fusionVectorWeight(),
+          r.indexingMaxParallelRequests()==null?current.getIndexingMaxParallelRequests():r.indexingMaxParallelRequests());
+    }
+    var c=memory.current(crateId);
+    memory.updateMode(crateId,r.memoryMode()==null?c.getMode():r.memoryMode(),r.memoryLastK()==null?c.getLastK():r.memoryLastK());
+    if(r.tokenBudget()!=null||r.tokenizer()!=null)memory.updateTokens(crateId,r.tokenBudget()==null?c.getTokenBudget():r.tokenBudget(),r.tokenizer()==null?c.getTokenizer():r.tokenizer());
+    if(r.sessionsEnabled()!=null)memory.updateSessions(crateId,r.sessionsEnabled());
+    if(r.entitySource()!=null)memory.updateEntitySource(crateId,r.entitySource());
+    if(r.factsEnabled()!=null)memory.updateFacts(crateId,r.factsEnabled());
+    if(r.relationsEnabled()!=null||r.hopDepth()!=null||r.maxPaths()!=null)
+      memory.updateConnections(crateId,r.relationsEnabled()==null?c.isRelationsEnabled():r.relationsEnabled(),
+          r.hopDepth()==null?c.getHopDepth():r.hopDepth(),r.maxPaths()==null?c.getMaxPaths():r.maxPaths());
+    if(Boolean.TRUE.equals(r.relationsEnabled())&&!c.isRelationsEnabled()&&memoryFacts!=null)memoryFacts.linkValues(crateId);
+    if(rebuildNeeded)rebuild.rebuildAsync(crateId);
     var s=r.summary();
     if(s!=null){
       var cur=memorySummary.current(crateId);
@@ -128,13 +146,24 @@ public class CrateSettingsApiController {
   }
   @GetMapping("/memory")
   public MemorySettingsView memory(@PathVariable UUID crateId){access.require(crateId,CrateMember.Role.VIEWER);return memoryView(crateId);}
-  private MemorySettingsView memoryView(UUID crateId){var c=rag.current(crateId);return new MemorySettingsView(c.getMemoryMode(),c.getMemoryLastK(),c.getMemoryTokenBudget(),c.getMemoryTokenizer(),tech.wenisch.contextcrate.domain.RagSettings.MEMORY_TOKENIZERS,c.isMemorySessionsEnabled(),memorySummary.view(crateId),c.getMemoryEntitySource(),c.isMemoryFactsEnabled());}
+  private MemorySettingsView memoryView(UUID crateId){
+    var c=memory.current(crateId);var shared=rag.current(crateId);
+    return new MemorySettingsView(c.getMode(),c.getLastK(),c.getTokenBudget(),c.getTokenizer(),MemorySettings.TOKENIZERS,c.isSessionsEnabled(),
+        memorySummary.view(crateId),c.getEntitySource(),c.isFactsEnabled(),c.isRelationsEnabled(),c.getHopDepth(),c.getMaxPaths(),
+        shared.getRetrievalMode(),shared.getRetrievalStrategy(),shared.getPropositionFailurePolicy(),shared.getFusionVectorWeight(),shared.getIndexingMaxParallelRequests());
+  }
+  private tech.wenisch.contextcrate.memory.MemorySettingsService memory;
+  @org.springframework.beans.factory.annotation.Autowired void setMemorySettings(tech.wenisch.contextcrate.memory.MemorySettingsService value){this.memory=value;}
+  private tech.wenisch.contextcrate.memory.MemoryFactService memoryFacts;
+  @org.springframework.beans.factory.annotation.Autowired(required=false) void setMemoryFacts(tech.wenisch.contextcrate.memory.MemoryFactService value){this.memoryFacts=value;}
   private tech.wenisch.contextcrate.memory.MemorySummarySettingsService memorySummary;
   @org.springframework.beans.factory.annotation.Autowired void setMemorySummary(tech.wenisch.contextcrate.memory.MemorySummarySettingsService value){this.memorySummary=value;}
   /** The summary memory settings of a request; null fields keep the stored value. The API key is write-only. */
   public record MemorySummaryRequest(Boolean enabled,Integer triggerMessages,UUID sharedModelId,String baseUrl,String model,String apiKey,Integer timeoutSeconds){}
-  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Integer tokenBudget,String tokenizer,Boolean sessionsEnabled,MemorySummaryRequest summary,String entitySource,Boolean factsEnabled){}
-  public record MemorySettingsView(String memoryMode,int memoryLastK,int tokenBudget,String tokenizer,java.util.List<String> tokenizers,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary,String entitySource,boolean factsEnabled){}
+  public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Integer tokenBudget,String tokenizer,Boolean sessionsEnabled,MemorySummaryRequest summary,String entitySource,Boolean factsEnabled,
+      Boolean relationsEnabled,Integer hopDepth,Integer maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,Double fusionVectorWeight,Integer indexingMaxParallelRequests){}
+  public record MemorySettingsView(String memoryMode,int memoryLastK,int tokenBudget,String tokenizer,java.util.List<String> tokenizers,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary,String entitySource,boolean factsEnabled,
+      boolean relationsEnabled,int hopDepth,int maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,double fusionVectorWeight,int indexingMaxParallelRequests){}
   /** Answer feedback: ratings, feedback-weighted retrieval and periodic enrichment. Takes effect immediately. */
   @PutMapping("/rag/feedback")
   public RagSettings updateFeedback(@PathVariable UUID crateId,@RequestBody FeedbackSettingsRequest r){

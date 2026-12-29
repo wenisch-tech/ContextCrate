@@ -45,9 +45,12 @@ public class UiController {
   private final RagSettingsService ragSettings;
   private tech.wenisch.contextcrate.memory.MemorySummarySettingsService memorySummarySettings;
   private tech.wenisch.contextcrate.memory.MemoryService memoryService;
+  private tech.wenisch.contextcrate.memory.MemorySettingsService memorySettings;
   @org.springframework.beans.factory.annotation.Autowired
   void setMemory(tech.wenisch.contextcrate.memory.MemorySummarySettingsService summarySettings,
-      tech.wenisch.contextcrate.memory.MemoryService memory) {
+      tech.wenisch.contextcrate.memory.MemoryService memory,
+      tech.wenisch.contextcrate.memory.MemorySettingsService memorySettings) {
+    this.memorySettings = memorySettings;
     this.memorySummarySettings = summarySettings;
     this.memoryService = memory;
   }
@@ -796,6 +799,10 @@ public class UiController {
     model.addAttribute("entities", memoryService.entities(crateId));
     model.addAttribute("pendingEntities", memoryService.pendingEntities(crateId));
     model.addAttribute("conflicts", memoryService.openConflicts(crateId));
+    var connections = memoryRecords.predicates(crateId);
+    model.addAttribute("predicates", connections.predicates());
+    model.addAttribute("predicateQuestions", connections.questions());
+    model.addAttribute("predicateTargets", connections.targets());
     return "memory";
   }
 
@@ -806,6 +813,32 @@ public class UiController {
     return "redirect:/crates/" + crateId + "/memory?tab=questions";
   }
 
+  @GetMapping("/memory/graph")
+  String memoryGraph(@PathVariable UUID crateId) {
+    access.require(crateId, CrateMember.Role.VIEWER);
+    memoryRecords.types(crateId); // Refuses a crate that is not a memory.
+    return "memory-graph";
+  }
+
+  @PostMapping("/memory/predicate-questions/{questionId}")
+  String answerPredicateQuestion(@PathVariable UUID crateId, @PathVariable UUID questionId, @RequestParam String answer) {
+    return redirected("/crates/" + crateId + "/memory?tab=questions",
+        () -> memoryRecords.answerPredicate(crateId, questionId, answer));
+  }
+
+  @PostMapping("/memory/predicates/merge")
+  String mergePredicates(@PathVariable UUID crateId, @RequestParam String predicate, @RequestParam String into,
+      @RequestParam(defaultValue = "false") boolean inverse) {
+    return redirected("/crates/" + crateId + "/memory?tab=structure",
+        () -> memoryRecords.mergePredicates(crateId, predicate, into, inverse));
+  }
+
+  @PostMapping("/memory/predicates/remove-alias")
+  String removePredicateAlias(@PathVariable UUID crateId, @RequestParam String alias) {
+    return redirected("/crates/" + crateId + "/memory?tab=structure",
+        () -> memoryRecords.removePredicateAlias(crateId, alias));
+  }
+
   @PostMapping("/memory/conflicts/{conflictId}")
   String answerConflict(@PathVariable UUID crateId, @PathVariable UUID conflictId,
       @RequestParam(required = false) UUID currentFactId, @RequestParam(defaultValue = "false") boolean bothTrue) {
@@ -814,6 +847,9 @@ public class UiController {
   }
 
   private tech.wenisch.contextcrate.memory.MemoryRecordService memoryRecords;
+  private tech.wenisch.contextcrate.memory.MemoryFactService memoryFacts;
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setMemoryFacts(tech.wenisch.contextcrate.memory.MemoryFactService value) { this.memoryFacts = value; }
   @org.springframework.beans.factory.annotation.Autowired
   void setMemoryRecords(tech.wenisch.contextcrate.memory.MemoryRecordService value) { this.memoryRecords = value; }
   private final tools.jackson.databind.json.JsonMapper uiJson = tools.jackson.databind.json.JsonMapper.builder().build();
@@ -843,6 +879,10 @@ public class UiController {
     card.fields().forEach(f -> labels.put(f.field(), f.label()));
     model.addAttribute("fieldLabels", labels);
     model.addAttribute("isUser", "USER".equals(card.record().type()));
+    model.addAttribute("relationsEnabled", memorySettings.current(crateId).isRelationsEnabled());
+    model.addAttribute("others", memoryRecords.records(crateId, null, null, "name").stream()
+        .filter(r -> !r.id().equals(recordId)).toList());
+    model.addAttribute("predicateTargets", memoryRecords.predicates(crateId).targets());
     model.addAttribute("conflicts", memoryService.openConflicts(crateId).stream()
         .filter(c -> recordId.equals(c.first().entityId())).toList());
     return "memory-record";
@@ -853,7 +893,8 @@ public class UiController {
       @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String type,
       @RequestParam(defaultValue = "") String alias, @RequestParam(defaultValue = "") String field,
       @RequestParam(defaultValue = "") String value, @RequestParam(defaultValue = "") String statement,
-      @RequestParam(required = false) UUID factId, @RequestParam(defaultValue = "") String version) {
+      @RequestParam(required = false) UUID factId, @RequestParam(defaultValue = "") String version,
+      @RequestParam(defaultValue = "") String predicate, @RequestParam(required = false) UUID objectId) {
     String page = "/crates/" + crateId + "/memory/records/" + recordId;
     var result = redirected(page, () -> {
       switch (action) {
@@ -863,6 +904,7 @@ public class UiController {
         case "remove-alias" -> memoryRecords.removeAlias(crateId, recordId, alias);
         case "delete" -> memoryRecords.delete(crateId, recordId);
         case "add-fact" -> memoryRecords.addFact(crateId, recordId, field, value, statement);
+        case "connect" -> memoryRecords.connect(crateId, recordId, predicate, objectId, statement);
         case "confirm" -> memoryRecords.confirm(crateId, factId, version);
         case "correct" -> memoryRecords.correct(crateId, factId, version, value, statement);
         case "end" -> memoryRecords.end(crateId, factId, version);
@@ -929,6 +971,7 @@ public class UiController {
     access.requireMutable(crateId,CrateMember.Role.OWNER);
     model.addAttribute("rag", ragSettings.current(crateId));
     model.addAttribute("memorySummary", memorySummarySettings.view(crateId));
+    model.addAttribute("memory", memorySettings.current(crateId));
     model.addAttribute("graphStatus", graphStore == null ? tech.wenisch.contextcrate.graph.GraphModel.BuildStatus.NONE : graphStore.status(crateId));
     if (backendService != null) model.addAttribute("backends", backendService.view(crateId));
     if (systemPromptService != null) model.addAttribute("systemPrompt", systemPromptService.view(crateId));
@@ -1004,21 +1047,45 @@ public class UiController {
       @RequestParam(defaultValue = "") String summaryModel, @RequestParam(defaultValue = "") String summaryApiKey,
       @RequestParam(defaultValue = "120") int summaryTimeoutSeconds,
       @RequestParam(defaultValue = "both") String memoryEntitySource,
-      @RequestParam(defaultValue = "false") boolean memoryFactsEnabled) {
+      @RequestParam(defaultValue = "false") boolean memoryFactsEnabled,
+      @RequestParam(defaultValue = "false") boolean memoryRelationsEnabled,
+      @RequestParam(defaultValue = "2") int memoryHopDepth,
+      @RequestParam(defaultValue = "20") int memoryMaxPaths,
+      @RequestParam(required = false) String retrievalMode,
+      @RequestParam(required = false) String retrievalStrategy,
+      @RequestParam(required = false) String propositionFailurePolicy,
+      @RequestParam(required = false) Double fusionVectorWeight,
+      @RequestParam(required = false) Integer indexingMaxParallelRequests) {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
+    boolean rebuildNeeded = false;
     try {
-      ragSettings.updateMemory(crateId, memoryMode, memoryLastK);
-      ragSettings.updateMemoryTokens(crateId, memoryTokenBudget, memoryTokenizer);
-      ragSettings.updateMemorySessions(crateId, sessionsEnabled);
-      ragSettings.updateMemoryEntitySource(crateId, memoryEntitySource);
-      ragSettings.updateMemoryFacts(crateId, memoryFactsEnabled);
+      // The retrieval settings are shared with RAG crates; fields that are not sent keep their value.
+      var rag = ragSettings.current(crateId);
+      String strategy = retrievalStrategy == null ? rag.getRetrievalStrategy() : retrievalStrategy;
+      String policy = propositionFailurePolicy == null ? rag.getPropositionFailurePolicy() : propositionFailurePolicy;
+      if (retrievalMode != null || retrievalStrategy != null || propositionFailurePolicy != null
+          || fusionVectorWeight != null || indexingMaxParallelRequests != null) {
+        rebuildNeeded = !strategy.equals(rag.getRetrievalStrategy()) || !policy.equals(rag.getPropositionFailurePolicy());
+        ragSettings.updateRetrieval(crateId, retrievalMode == null ? rag.getRetrievalMode() : retrievalMode, strategy, policy,
+            fusionVectorWeight == null ? rag.getFusionVectorWeight() : fusionVectorWeight,
+            indexingMaxParallelRequests == null ? rag.getIndexingMaxParallelRequests() : indexingMaxParallelRequests);
+      }
+      memorySettings.updateMode(crateId, memoryMode, memoryLastK);
+      memorySettings.updateTokens(crateId, memoryTokenBudget, memoryTokenizer);
+      memorySettings.updateSessions(crateId, sessionsEnabled);
+      memorySettings.updateEntitySource(crateId, memoryEntitySource);
+      memorySettings.updateFacts(crateId, memoryFactsEnabled);
+      boolean connected = memorySettings.current(crateId).isRelationsEnabled();
+      memorySettings.updateConnections(crateId, memoryRelationsEnabled, memoryHopDepth, memoryMaxPaths);
+      if (!connected && memoryRelationsEnabled && memoryFacts != null) memoryFacts.linkValues(crateId);
       memorySummarySettings.update(crateId, summaryEnabled, summaryTriggerMessages);
       UUID shared = summaryModelChoice.isBlank() || summaryModelChoice.equals("own") ? null : UUID.fromString(summaryModelChoice);
       memorySummarySettings.updateModel(crateId, shared, summaryBaseUrl, summaryModel, summaryApiKey, summaryTimeoutSeconds);
     } catch (IllegalArgumentException e) {
       return "redirect:/crates/" + crateId + "/settings?memoryError=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8) + "#memory";
     }
-    return "redirect:/crates/" + crateId + "/settings?memorySaved#memory";
+    if (rebuildNeeded) rebuild.rebuildAsync(crateId);
+    return "redirect:/crates/" + crateId + "/settings?memorySaved" + (rebuildNeeded ? "&rebuildScheduled" : "") + "#memory";
   }
 
   @PostMapping("/settings/system-prompt")

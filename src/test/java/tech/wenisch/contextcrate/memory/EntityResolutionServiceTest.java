@@ -23,7 +23,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tech.wenisch.contextcrate.answer.AnswerGenerationProvider;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.domain.Crate;
 import tech.wenisch.contextcrate.service.CrateService;
 
@@ -39,7 +38,7 @@ import tech.wenisch.contextcrate.service.CrateService;
 class EntityResolutionServiceTest {
   @Autowired MemoryService memory;
   @Autowired CrateService crates;
-  @Autowired RagSettingsService settings;
+  @Autowired MemorySettingsService settings;
   @Autowired JdbcTemplate jdbc;
   @MockitoBean AnswerGenerationProvider llm;
   UUID crateId;
@@ -164,9 +163,9 @@ class EntityResolutionServiceTest {
 
   @Test
   void theSettingSwitchesSourcesOff() {
-    settings.updateMemoryEntitySource(crateId, "off");
+    settings.updateEntitySource(crateId, "off");
     assertThat(store("Anna Müller runs billing", "Anna Müller").entities()).isEmpty();
-    assertThatThrownBy(() -> settings.updateMemoryEntitySource(crateId, "nonsense"))
+    assertThatThrownBy(() -> settings.updateEntitySource(crateId, "nonsense"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

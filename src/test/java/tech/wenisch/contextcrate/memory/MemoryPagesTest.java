@@ -155,4 +155,106 @@ class MemoryPagesTest {
     assertThat(page.getStatus()).as(page.getContentAsString()).isEqualTo(200);
     assertThat(page.getContentAsString()).contains("Token window").contains("is-dropped").contains("cl100k_base");
   }
+
+  @Test
+  void aMemoryCrateShowsNoRagSettingsOrPagesAndARagCrateKeepsThem() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID memoryCrate = crates.create("Settings", null, null, Crate.Kind.MEMORY).getId();
+    UUID ragCrate = crates.create("Documents", null).getId();
+
+    var settings = page(auth, "/crates/" + memoryCrate + "/settings").getContentAsString();
+    assertThat(settings).contains("id=\"memory\"", "id=\"memory-connections\"", "memoryHopDepth", "id=\"memory-search\"",
+        "id=\"embeddings\"", "id=\"answer-model\"");
+    assertThat(settings).doesNotContain("id=\"retrieval\"", "id=\"graph-rag\"", "id=\"hyde\"", "id=\"grounding\"",
+        "id=\"system-prompt\"", "href=\"/crates/" + memoryCrate + "/chat\"", "/crates/" + memoryCrate + "/sources\"");
+
+    var rag = page(auth, "/crates/" + ragCrate + "/settings").getContentAsString();
+    assertThat(rag).contains("id=\"retrieval\"", "id=\"graph-rag\"", "href=\"/crates/" + ragCrate + "/chat\"",
+        "href=\"/crates/" + ragCrate + "/knowledge-graph\"");
+    assertThat(rag).doesNotContain("memoryHopDepth", "id=\"memory-connections\"");
+
+    var dashboard = page(auth, "/crates/" + memoryCrate).getContentAsString();
+    assertThat(dashboard).contains("Memory setup").doesNotContain("Ask this crate", "Recent ingestion runs");
+
+    for (String hidden : List.of("/chat", "/sources", "/sources/new", "/extractions", "/evaluation"))
+      assertThat(page(auth, "/crates/" + memoryCrate + hidden).getRedirectedUrl()).as(hidden)
+          .isEqualTo("/crates/" + memoryCrate + "/memory");
+    assertThat(page(auth, "/crates/" + memoryCrate + "/knowledge-graph").getRedirectedUrl())
+        .isEqualTo("/crates/" + memoryCrate + "/memory/graph");
+    assertThat(page(auth, "/crates/" + ragCrate + "/chat").getStatus()).isEqualTo(200);
+
+    // Saving the memory settings changes the shared retrieval settings it shows and nothing else.
+    jdbc.update("update crate_rag_settings set strict_grounding = true where crate_id = ?", memoryCrate);
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    mvc.perform(post("/crates/" + memoryCrate + "/settings/memory").with(authentication(auth)).with(csrf())
+        .param("memoryMode", "smart").param("retrievalMode", "fusion").param("fusionVectorWeight", "0.8")
+        .param("memoryRelationsEnabled", "true").param("memoryHopDepth", "3").param("memoryMaxPaths", "7"));
+    assertThat(jdbc.queryForMap("select retrieval_mode, strict_grounding from crate_rag_settings where crate_id = ?", memoryCrate))
+        .containsEntry("retrieval_mode", "fusion").containsEntry("strict_grounding", true);
+    assertThat(jdbc.queryForMap("select hop_depth, max_paths, relations_enabled from crate_memory_settings where crate_id = ?",
+        memoryCrate)).containsEntry("hop_depth", 3).containsEntry("max_paths", 7).containsEntry("relations_enabled", true);
+  }
+
+  @Test
+  void connectionsAreShownConnectedAskedAboutAndMerged() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID crateId = crates.create("Connections", null, null, Crate.Kind.MEMORY).getId();
+    for (var said : List.of(List.of("Anna", "works on", "Falcon"), List.of("Bob", "works", "Heron")))
+      memory.store(crateId, new MemoryService.StoreRequest(String.join(" ", said), null, null, null, null, null,
+          List.of(new EntityResolutionService.EntityInput(said.get(0), "PERSON", null)),
+          List.of(new MemoryExtractionService.FactInput(said.get(0), "", "", "", "", said.get(1), said.get(2)))));
+    UUID anna = records.records(crateId, "Anna", null, "name").getFirst().id();
+    UUID falcon = records.records(crateId, "Falcon", null, "name").getFirst().id();
+    UUID heron = records.records(crateId, "Heron", null, "name").getFirst().id();
+
+    assertThat(page(auth, "/crates/" + crateId + "/memory/graph").getContentAsString())
+        .contains("Memory graph", "data-graph-url=\"/api/v1/crates/" + crateId + "/memory/graph\"");
+    assertThat(page(auth, "/api/v1/crates/" + crateId + "/memory/graph").getContentAsString())
+        .contains("\"name\":\"Anna\"", "\"source\"", "\"communities\":[]");
+    assertThat(page(auth, "/api/v1/crates/" + crateId + "/memory/graph/entities/" + falcon).getContentAsString())
+        .contains("\"relation\":\"works on\"", "\"incoming\":true", "/memory/records/" + falcon);
+
+    var card = "/crates/" + crateId + "/memory/records/";
+    assertThat(page(auth, card + anna).getContentAsString()).contains("works on:", card + falcon, "Add relation");
+    assertThat(page(auth, card + falcon).getContentAsString()).contains("Connected from", "works on → Falcon");
+    mvc.perform(post(card + anna + "/connect").with(authentication(auth)).with(csrf())
+        .param("predicate", "knows").param("objectId", heron.toString()));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    assertThat(records.card(crateId, heron).incoming()).extracting(MemoryFactService.Fact::predicate)
+        .containsExactlyInAnyOrder("works", "knows");
+
+    var memoryPage = page(auth, "/crates/" + crateId + "/memory").getContentAsString();
+    assertThat(memoryPage).contains("Relations that may mean the same", "Opposite direction", "Merge into", "works on");
+    var question = records.predicates(crateId).questions().getFirst();
+    mvc.perform(post("/crates/" + crateId + "/memory/predicate-questions/" + question.id()).with(authentication(auth))
+        .with(csrf()).param("answer", "same"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    assertThat(records.predicates(crateId).questions()).isEmpty();
+    assertThat(page(auth, "/crates/" + crateId + "/memory").getContentAsString()).contains("Remove wording works");
+    mvc.perform(post("/crates/" + crateId + "/memory/predicates/remove-alias").with(authentication(auth)).with(csrf())
+        .param("alias", "works"));
+    mvc.perform(post("/crates/" + crateId + "/memory/predicates/merge").with(authentication(auth)).with(csrf())
+        .param("predicate", "knows").param("into", "works_on"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    assertThat(page(auth, "/api/v1/crates/" + crateId + "/memory/predicates").getContentAsString())
+        .contains("\"alias\":\"knows\"").doesNotContain("\"alias\":\"works\"");
+
+    UUID ragCrate = crates.create("Documents", null).getId();
+    assertThat(page(auth, "/crates/" + ragCrate + "/memory/graph").getStatus()).isNotEqualTo(200);
+  }
+
+  private org.springframework.mock.web.MockHttpServletResponse page(UsernamePasswordAuthenticationToken auth, String path)
+      throws Exception {
+    var response = mvc.perform(get(path).with(authentication(auth))).andReturn().getResponse();
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    return response;
+  }
 }

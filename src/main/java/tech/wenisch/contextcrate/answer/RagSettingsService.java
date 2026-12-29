@@ -101,11 +101,15 @@ public class RagSettingsService {
     var value=current(crateId);value.updateIndexingMaxParallelRequests(requests);return settings.save(value);
   }
   @Transactional public RagSettings updateAdaptiveRetrieval(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateAdaptiveRetrieval(enabled);return settings.save(value);}
-  @Transactional public RagSettings updateMemory(java.util.UUID crateId,String mode,int lastK){var value=current(crateId);value.updateMemory(mode,lastK);return settings.save(value);}
-  @Transactional public RagSettings updateMemoryTokens(java.util.UUID crateId,int budget,String tokenizer){var value=current(crateId);value.updateMemoryTokens(budget,tokenizer);return settings.save(value);}
-  @Transactional public RagSettings updateMemorySessions(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateMemorySessions(enabled);return settings.save(value);}
-  @Transactional public RagSettings updateMemoryEntitySource(java.util.UUID crateId,String source){var value=current(crateId);value.updateMemoryEntitySource(source);return settings.save(value);}
-  @Transactional public RagSettings updateMemoryFacts(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateMemoryFacts(enabled);return settings.save(value);}
+  /**
+   * The retrieval settings that the indexer and the search read for every kind of crate. A memory crate edits them with
+   * its memory settings. A changed strategy needs an index rebuild (the caller schedules it).
+   */
+  @Transactional public RagSettings updateRetrieval(java.util.UUID crateId,String mode,String strategy,String failurePolicy,double fusionWeight,int parallelRequests){
+    var value=current(crateId);
+    updateFusion(crateId,fusionWeight);updateIndexingMaxParallelRequests(crateId,parallelRequests);
+    return update(crateId,value.isStrictGrounding(),value.isAllowClientHistory(),value.isInlineCitations(),value.isStructuredSources(),value.isGradingEnabled(),value.isAnswerVerificationEnabled(),value.getAnswerVerificationFailureAction(),mode,strategy,failurePolicy,Math.max(1,Math.min(value.getSourceLimit(),config.sourceLimit())));
+  }
   @Transactional public RagSettings updateHyde(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateHyde(enabled);return settings.save(value);}
   @Transactional public RagSettings updateImages(java.util.UUID crateId,boolean indexing,boolean description,java.util.UUID visionModelId,int maxPerRun,int maxBytes,int minSize,String skipPatterns){
     var value=current(crateId);

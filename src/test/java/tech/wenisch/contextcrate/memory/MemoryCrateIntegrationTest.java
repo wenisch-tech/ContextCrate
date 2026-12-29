@@ -56,10 +56,13 @@ class MemoryCrateIntegrationTest {
 
     assertThat(repository.findById(crate.getId()).orElseThrow().getKind()).isEqualTo(Crate.Kind.MEMORY);
     Map<String, Object> rag = jdbc.queryForMap(
-        "select retrieval_mode, image_indexing_enabled, graph_extraction_enabled, memory_strategy from crate_rag_settings where crate_id = ?",
+        "select retrieval_mode, image_indexing_enabled, graph_extraction_enabled from crate_rag_settings where crate_id = ?",
         crate.getId());
     assertThat(rag).containsEntry("retrieval_mode", "hybrid").containsEntry("image_indexing_enabled", false)
-        .containsEntry("graph_extraction_enabled", false).containsEntry("memory_strategy", "raw");
+        .containsEntry("graph_extraction_enabled", false);
+    assertThat(jdbc.queryForMap("select strategy, facts_enabled, relations_enabled, hop_depth from crate_memory_settings where crate_id = ?",
+        crate.getId())).containsEntry("strategy", "raw").containsEntry("facts_enabled", true)
+        .containsEntry("relations_enabled", true).containsEntry("hop_depth", 2);
     assertThat(crates.create("Documents", null).getKind()).isEqualTo(Crate.Kind.DOCUMENT);
   }
 

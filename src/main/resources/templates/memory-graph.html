@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head('Memory graph')}"></th:block></head>
+<body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header>
+<main class="page" x-data="knowledgeGraph($el.dataset.crateId, $el.dataset.graphUrl)" th:attr="data-crate-id=${crate.id}" th:data-graph-url="@{/api/v1/crates/{id}/memory/graph(id=${crate.id})}">
+  <div class="page-header">
+    <div>
+      <p class="eyebrow">Agent memory</p>
+      <h1 class="page-title">Memory graph</h1>
+      <p class="page-copy">The people and things in this memory and how current facts connect them. Larger nodes have more connections. Click a node to see them.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a class="btn-secondary btn-sm" th:href="@{/crates/{id}/memory(id=${crate.id})}">Records</a>
+      <a class="btn-secondary btn-sm" th:if="${crateRole != null and crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}" th:href="@{/crates/{id}/settings(id=${crate.id})} + '#memory-connections'">Connection settings</a>
+    </div>
+  </div>
+
+  <div class="alert-error mb-4" x-show="error" x-cloak x-text="error"></div>
+  <p class="mb-4 text-sm text-ink-300" x-show="truncated" x-cloak x-text="'Showing the ' + nodeCount + ' most connected of ' + totalNodes + ' records'"></p>
+
+  <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+    <section class="panel kg-stage relative overflow-hidden">
+      <div x-ref="canvas" class="kg-canvas h-[72vh] min-h-[480px] w-full" aria-label="Memory graph" role="img"></div>
+
+      <div class="empty-state absolute inset-0 grid place-items-center" x-show="!loading && nodeCount===0" x-cloak>
+        <div class="max-w-md p-6 text-center"><p class="text-lg font-semibold text-ink-100">Nothing is connected yet</p><p class="mt-2 text-sm text-ink-300">Connections appear once an agent stores facts that link two records, such as who works where. <strong>Connect records</strong> has to be switched on in the memory settings.</p></div>
+      </div>
+      <div class="absolute inset-0 grid place-items-center text-sm text-ink-300" x-show="loading">Loading the memory graph…</div>
+
+      <div class="absolute left-3 top-3 w-72 max-w-[calc(100%-6rem)]" x-show="nodeCount>0" x-cloak @click.outside="matches=[]">
+        <label class="sr-only" for="kg-search">Find a record</label>
+        <input id="kg-search" class="input kg-glass" type="search" placeholder="Find a record…" autocomplete="off" x-model="query" @input.debounce.150ms="search()" @keydown.escape="matches=[];query=''" @keydown.enter.prevent="matches.length && pickMatch(matches[0].id)">
+        <ul class="kg-glass mt-1 overflow-hidden rounded-lg border border-ink-700/70" x-show="matches.length">
+          <template x-for="m in matches" :key="m.id">
+            <li><button type="button" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-brand-500/15" @click="pickMatch(m.id)"><span class="truncate text-ink-100" x-text="m.name"></span><span class="badge shrink-0" x-text="m.type"></span></button></li>
+          </template>
+        </ul>
+      </div>
+
+      <div class="kg-glass absolute right-3 top-3 flex flex-col overflow-hidden rounded-lg border border-ink-700/70" x-show="nodeCount>0" x-cloak>
+        <button type="button" class="kg-tool" @click="zoomIn()" title="Zoom in" aria-label="Zoom in"><i data-lucide="zoom-in" class="size-4"></i></button>
+        <button type="button" class="kg-tool" @click="zoomOut()" title="Zoom out" aria-label="Zoom out"><i data-lucide="zoom-out" class="size-4"></i></button>
+        <button type="button" class="kg-tool" @click="resetView()" title="Fit the whole graph" aria-label="Fit the whole graph"><i data-lucide="maximize-2" class="size-4"></i></button>
+        <button type="button" class="kg-tool" @click="toggleLayout()" :title="layoutRunning ? 'Stop the layout' : 'Run the layout again'" :aria-label="layoutRunning ? 'Stop the layout' : 'Run the layout again'"><i data-lucide="pause" class="size-4" x-show="layoutRunning"></i><i data-lucide="play" class="size-4" x-show="!layoutRunning"></i></button>
+      </div>
+
+      <div class="kg-glass absolute bottom-3 left-3 rounded-lg border border-ink-700/70 px-3 py-2 text-xs text-ink-300" x-show="nodeCount>0" x-cloak>
+        <span x-text="nodeCount + ' records · ' + edgeCount + ' connected pairs'"></span>
+      </div>
+    </section>
+
+    <aside class="space-y-4">
+      <section class="panel" x-show="selected" x-cloak>
+        <div class="panel-header"><div class="min-w-0"><p class="eyebrow">Record</p><h2 class="settings-title truncate" x-text="selected?.data.name"></h2></div><button type="button" class="btn-ghost btn-sm" @click="clearSelection()" aria-label="Close details"><i data-lucide="x" class="size-4"></i></button></div>
+        <div class="panel-body space-y-4 text-sm">
+          <div class="flex flex-wrap gap-2"><span class="badge" x-text="selected?.data.type"></span><span class="badge" x-show="selected?.data.degree" x-text="selected?.data.degree + ' connections'"></span></div>
+          <p class="text-ink-300" x-show="detailLoading">Loading…</p>
+          <a class="text-brand-400 hover:underline" x-show="selected?.data.url" :href="selected?.data.url">Open the record</a>
+          <div x-show="selected?.data.neighbours?.length">
+            <p class="field-label">Connections</p>
+            <ul class="space-y-1">
+              <template x-for="(n, i) in (selected?.data.neighbours || [])" :key="i">
+                <li><button type="button" class="w-full rounded-md px-2 py-1 text-left hover:bg-brand-500/10" @click="selectEntity(n.id)"><span class="text-ink-300" x-text="n.incoming ? '← ' + n.relation + ' ← ' : '→ ' + n.relation + ' → '"></span><span class="text-ink-100" x-text="n.name"></span></button></li>
+              </template>
+            </ul>
+          </div>
+          <div x-show="selected?.data.values?.length">
+            <p class="field-label">Also known</p>
+            <ul class="space-y-1">
+              <template x-for="(v, i) in (selected?.data.values || [])" :key="i">
+                <li class="px-2"><span class="text-ink-300" x-text="v.relation + ': '"></span><span class="text-ink-100" x-text="v.value"></span></li>
+              </template>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" x-show="!selected && types.length" x-cloak>
+        <div class="panel-header"><div><h2 class="settings-title">Types</h2></div><div class="flex gap-1"><button type="button" class="btn-ghost btn-sm" @click="allTypes(true)">All</button><button type="button" class="btn-ghost btn-sm" @click="allTypes(false)">None</button></div></div>
+        <div class="panel-body flex flex-wrap gap-2">
+          <template x-for="t in types" :key="t.type">
+            <button type="button" class="badge" :class="t.on ? 'border-brand-500/60 text-ink-100' : 'opacity-50 line-through'" @click="toggleType(t.type)" :aria-pressed="t.on"><span class="kg-dot mr-1" :style="'background:' + typeColour(t.type)"></span><span x-text="t.type"></span><span class="ml-1 text-ink-500" x-text="t.count"></span></button>
+          </template>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+</body>
+</html>

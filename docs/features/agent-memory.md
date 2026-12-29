@@ -26,6 +26,20 @@ Indexing propositions takes two model calls per chunk, so `memory_store` returns
 It starts with hybrid retrieval, and with graph extraction, enrichment, hierarchical retrieval, captions, contextual
 headers, HyDE, query transformation, feedback and image indexing off.
 
+## Settings and pages
+
+A memory crate has its own settings and shows nothing that only applies to document crates. **Settings** holds General,
+**Recall**, **Sessions & summary**, **Names & facts**, **Connections**, **Search & indexing**, the model providers and
+Delete. Chat, Sources, Extractions and Evaluation are not shown, and opening one of their pages leads to **Memory**;
+the knowledge graph page is replaced by the [memory graph](#memory-graph). Their REST and OpenAI-compatible endpoints
+keep working.
+
+The memory settings are stored apart from a crate's RAG settings and are read and written with `GET`/`PUT
+/api/v1/crates/{crateId}/settings/memory`. Search mode, retrieval strategy, proposition failure policy, fusion weight
+and parallel indexing requests are used by indexing and search for both kinds of crate; a memory crate edits them on the
+same page (API: `retrievalMode`, `retrievalStrategy`, `propositionFailurePolicy`, `fusionVectorWeight`,
+`indexingMaxParallelRequests` in `settings/memory`). Changing the strategy or the failure policy rebuilds the index.
+
 ## Connect an agent
 
 Create a crate key. An **Editor** key can store and forget; a **Viewer** key can only read.
@@ -63,7 +77,7 @@ not matched. An `idempotencyKey`, when sent, decides instead of the content.
 ## Name resolution
 
 The people, organisations, projects and things that entries name are matched to stable **entities**, so that "Dr. Anna
-Müller" and "anna muller" are one person. **Settings → Memory → Name resolution** (API: `entitySource` in
+Müller" and "anna muller" are one person. **Settings → Names & facts → Name resolution** (API: `entitySource` in
 `settings/memory`) chooses where the names come from:
 
 | Value | Names come from |
@@ -96,7 +110,7 @@ names in the query to add [their facts](#records-in-recall).
 
 A memory crate can keep lasting **facts** about the user and about the [names](#name-resolution) it knows, and decide
 what happens when a new one disagrees with a stored one. New memory crates have this on; for older ones switch on
-**Settings → Memory → Facts and conflicts** (API: `factsEnabled`). It needs name resolution. Entries are never changed.
+**Settings → Names & facts → Facts and conflicts** (API: `factsEnabled`). It needs name resolution. Entries are never changed.
 
 Facts come from the `facts` argument of `memory_store`, or from the answer model, following the **Name resolution**
 source (`agent`, `server` or `both`). The model reads names and facts in one call.
@@ -129,6 +143,82 @@ Facts about "I" belong to one built-in subject, so use one memory crate per user
 are not processed. Because a stored entry can replace a fact, so can poisoned content; history and sources show where a
 value came from.
 
+## Connections
+
+With **Settings → Connections → Connect records** on (API: `relationsEnabled`), a fact can link two records: *Anna*,
+*employer*, *Corvus*. New memory crates have this on. Switching it on for an older crate links the stored field values
+that name exactly one record, without a model call; stored entries are not read again. It needs facts.
+
+A fact is then one of three kinds:
+
+| Kind | Example | A different value |
+| --- | --- | --- |
+| Field | employer of Anna | Follows the field's policy. The value is linked when it names a record. |
+| Relation | Anna *works on* Falcon | Holds beside the others: a second *works on* replaces nothing. "I left Falcon" closes that one. |
+| Loose sentence | Anna likes long walks. | Compared in the background. |
+
+To let a new value replace the old one for a relation, add it as a field under [**Structure**](#types-and-fields).
+
+The answer model names the object and the relation when it reads an entry. An agent can send them itself in the `facts`
+of `memory_store` as `predicate` and `object`; a `value` that names a record of the same entry is linked as well. An
+object is resolved like any other [name](#name-resolution), so an unclear one stays text until the question is answered.
+Nothing is connected to itself.
+
+### Different words for one relation
+
+"Anna works at Corvus", "Anna ist bei Corvus angestellt" and "Corvus employs Anna" must not become three relations.
+Fields and relations share their names, and a new wording is matched like this:
+
+1. The model that reads an entry is given the fields and the most used relations and asked to reuse them.
+2. A wording that is equal to a field or relation, or has been learned before, is used directly.
+3. An unknown one is compared once by the answer model with every field and at most 20 relations: the *same*, the same the other
+   way round (*employs* for *employer*, which swaps subject and object), *different* or *unsure*.
+4. One clear answer is remembered. All different makes a new relation. Anything else is stored under its own words and
+   listed under **Open questions**: **Same**, **Opposite direction** or **Different**.
+
+Without an answer model only equal wordings are merged, and similar spellings are asked about. A model error never
+fails a store; the wording is compared again the next time.
+
+Answering a question, or merging two relations on the **Structure** tab, rewrites the stored facts in the order they
+were stated. A fact you confirmed is not replaced; a conflict is opened instead. Removing a learned wording affects only
+what is stored afterwards.
+
+REST, under `/api/v1/crates/{crateId}/memory`: `GET predicates` (relations, wordings and open questions),
+`POST predicates/merge` (`predicate`, `into`, `inverse`), `DELETE predicates/aliases/{alias}`,
+`POST predicate-questions/{id}/resolve` (`answer`: `same`, `inverse`, `different`), and `POST records/{id}/facts` with
+`predicate` and `objectId` to connect two records by hand.
+
+### Following connections
+
+`memory_recall` follows connections from the records named in the query (or, if none is, from the user and the records
+of the returned entries) and adds one line per path:
+
+```
+Known connections:
+- Anna -employer-> Corvus -headquarters-> Berlin
+- Anna <-knows- user
+- Anna -works on-> Falcon, Heron
+```
+
+- **Hop depth** (API: `hopDepth`, 1 to 5, default 2) is how many links a line may have. **Connection lines per recall**
+  (API: `maxPaths`, 1 to 100, default 20) limits how many lines are added.
+- `<-knows-` is a connection that points at the record before it.
+- Only current facts are followed. A plain value, such as the industry of a connected company, ends a line.
+- At most 25 connections per record are followed, and the user's record is only walked through when the walk starts
+  there, as almost everything is connected to it.
+- A fact that a line shows is not listed again. The lines have their own limit of 2,000 characters; in token window
+  mode they stay within the tenth of the budget kept for facts.
+- `memory_recall` also returns them as `connections` with the ids of the entries they come from. `memory_facts` takes
+  an optional `hops` (1 to 5).
+
+Connections add to what recall returns. Which entries are found, and their order, does not change.
+
+### Memory graph
+
+The **Memory graph** page shows the records that current facts connect, coloured by type. Selecting one lists its
+connections with their direction and links to its record page, which also shows what points at it and lets editors add
+a relation.
+
 ## Records: what is known about a name
 
 The **Memory** page has four tabs: **Records**, **Open questions**, **Sessions** and **Structure**. A record is one
@@ -154,7 +244,7 @@ Owners change types and fields on the **Structure** tab (REST: `GET`/`PUT
 the answer model when to use it. A name whose type is not on the list is **Other**, which has no fields; it takes a real
 type when a later entry names it with one. The User type cannot be removed.
 
-No fact is lost by a change: removing a field turns its facts into loose sentences, and removing a type turns its
+No fact is lost by a change: removing a field turns its facts into loose sentences (linked ones stay as relations), and removing a type turns its
 records into Other. A changed policy applies to new facts only.
 
 ### Correcting by hand
@@ -194,7 +284,7 @@ The query does not change which entries Last K, Token window and Full return.
 
 ## Memory mode
 
-Under **Settings → Memory** (owners) a crate chooses what `memory_recall` returns. Storing, `memory_list`, `memory_get` and `memory_forget` do not change.
+Under **Settings → Recall** (owners) a crate chooses what `memory_recall` returns. Storing, `memory_list`, `memory_get` and `memory_forget` do not change.
 
 | Mode | `memory_recall` returns |
 | --- | --- |
@@ -209,13 +299,13 @@ One turn is one stored entry. Output is capped at about 40,000 characters, and F
 
 ## Sessions
 
-Switch on **Settings → Memory → Sessions** so that each conversation has its own identity. The tools tell the agent to pass `sessionId` in every call. If `memory_store` gets none, the server creates one (`sess-` and 12 characters), returns it as `sessionId` with `sessionCreated: true` and the instruction to send it with every further call of the conversation. `memory_recall` and `memory_list` accept `sessionId`; in Full and Last K mode recall then returns only that session (without it, the whole crate, with a reminder). Smart mode stores and shows the session but does not filter by it. With sessions off, a `sessionId` the agent sends is still stored.
+Switch on **Settings → Sessions & summary → Sessions** so that each conversation has its own identity. The tools tell the agent to pass `sessionId` in every call. If `memory_store` gets none, the server creates one (`sess-` and 12 characters), returns it as `sessionId` with `sessionCreated: true` and the instruction to send it with every further call of the conversation. `memory_recall` and `memory_list` accept `sessionId`; in Full and Last K mode recall then returns only that session (without it, the whole crate, with a reminder). Smart mode stores and shows the session but does not filter by it. With sessions off, a `sessionId` the agent sends is still stored.
 
 The **Memory** page of a memory crate lists the sessions (entries, first and last activity, summary state); a session shows its summary, the messages still waiting to be summarised and all entries. Entries stored before sessions existed appear as *(no session)*.
 
 ## Summary memory
 
-Only for the modes **Full**, **Last K** and **Token window** (Smart searches anyway). Switch it on under **Settings → Memory**:
+Only for the modes **Full**, **Last K** and **Token window** (Smart searches anyway). Switch it on under **Settings → Sessions & summary**:
 
 1. The agent stores both sides of the conversation with `memory_store` (`role` `user` and `assistant`). Each stored entry is one message in the waiting buffer of its session (of the whole crate when sessions are off).
 2. When the buffer holds the configured number of messages (2 to 200, default 10), the server sends the current summary and the buffer to the summary model and asks for an update. This runs in the background and never delays or fails `memory_store`.
@@ -228,7 +318,8 @@ The summary model is chosen like the answer model: a shared answer model, or an 
 
 ## Deleting
 
-`memory_forget` permanently deletes an entry, its chunks and its index records, the names only it mentioned, the facts only it supported (what they had replaced becomes current again; facts typed by hand, aliases added by hand
+`memory_forget` permanently deletes an entry, its chunks and its index records, the names only it mentioned (unless a
+fact still connects them), the facts only it supported (what they had replaced becomes current again; facts typed by hand, aliases added by hand
 and records added by hand stay, but a fact that was only confirmed goes with its entry), and writes a `MEMORY_FORGET` audit
 log row. Bookkeeping rows remain (time, size and a SHA-256 hash of the text, not the text itself).
 

@@ -25,7 +25,11 @@ public class MemoryEntityApiController {
   public record NewRecord(String name, String type) {}
   public record RecordChange(String name, String type) {}
   public record AliasRequest(String alias) {}
-  public record NewFact(String field, String value, String statement) {}
+  /** A field and value, a sentence, or a connection to the record {@code objectId} by {@code predicate}. */
+  public record NewFact(String field, String value, String statement, String predicate, UUID objectId) {}
+  public record Merge(String predicate, String into, boolean inverse) {}
+  /** {@code answer} is same, inverse or different. */
+  public record PredicateAnswer(String answer) {}
   /** {@code version} is the fact as the caller saw it, from the record. */
   public record FactChange(String version, String value, String statement) {}
   public record Created(UUID id) {}
@@ -81,6 +85,9 @@ public class MemoryEntityApiController {
 
   @PostMapping("/records/{id}/facts")
   public Created addFact(@PathVariable UUID crateId, @PathVariable UUID id, @RequestBody NewFact fact) {
+    if (fact.objectId() != null)
+      return new Created(records.connect(crateId, id, fact.predicate() == null ? fact.field() : fact.predicate(),
+          fact.objectId(), fact.statement()));
     return new Created(records.addFact(crateId, id, fact.field(), fact.value(), fact.statement()));
   }
 
@@ -102,6 +109,37 @@ public class MemoryEntityApiController {
   @DeleteMapping("/facts/{factId}")
   public void deleteFact(@PathVariable UUID crateId, @PathVariable UUID factId, @RequestParam String version) {
     records.deleteFact(crateId, factId, version);
+  }
+
+  @GetMapping("/predicates")
+  public MemoryRecordService.Predicates predicates(@PathVariable UUID crateId) {
+    return records.predicates(crateId);
+  }
+
+  @PostMapping("/predicates/merge")
+  public void merge(@PathVariable UUID crateId, @RequestBody Merge merge) {
+    records.mergePredicates(crateId, merge.predicate(), merge.into(), merge.inverse());
+  }
+
+  @DeleteMapping("/predicates/aliases/{alias}")
+  public void removePredicateAlias(@PathVariable UUID crateId, @PathVariable String alias) {
+    records.removePredicateAlias(crateId, alias);
+  }
+
+  @PostMapping("/predicate-questions/{questionId}/resolve")
+  public void answer(@PathVariable UUID crateId, @PathVariable UUID questionId, @RequestBody PredicateAnswer answer) {
+    records.answerPredicate(crateId, questionId, answer.answer());
+  }
+
+  @GetMapping("/graph")
+  public tech.wenisch.contextcrate.memory.MemoryGraphService.View graph(@PathVariable UUID crateId) {
+    return records.graph(crateId);
+  }
+
+  @GetMapping("/graph/entities/{recordId}")
+  public tech.wenisch.contextcrate.memory.MemoryGraphService.Detail graphRecord(@PathVariable UUID crateId,
+      @PathVariable UUID recordId) {
+    return records.graphRecord(crateId, recordId);
   }
 
   public record Entities(List<EntityResolutionService.Entity> entities, List<EntityResolutionService.Resolved> pending) {}

@@ -239,7 +239,7 @@ public class CrateService {
    */
   private void applyMemoryProfile(UUID crateId) {
     jdbc.update("update crate_rag_settings set retrieval_mode = 'hybrid', image_indexing_enabled = false where crate_id = ?", crateId);
-    jdbc.update("update crate_rag_settings set memory_facts_enabled = true where crate_id = ?", crateId);
+    jdbc.update("insert into crate_memory_settings (crate_id, facts_enabled, relations_enabled) values (?, true, true)", crateId);
     if (ragSettings == null) return;
     try {
       ragSettings.validateProviders(crateId);

@@ -26,7 +26,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tech.wenisch.contextcrate.answer.AnswerGenerationProvider;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.domain.Crate;
 import tech.wenisch.contextcrate.service.CrateService;
 
@@ -44,7 +43,7 @@ import tech.wenisch.contextcrate.service.CrateService;
 class MemoryFactServiceTest {
   @Autowired MemoryService memory;
   @Autowired CrateService crates;
-  @Autowired RagSettingsService settings;
+  @Autowired MemorySettingsService settings;
   @Autowired MemoryStructureService structure;
   @Autowired FactComparisonJob job;
   @Autowired JdbcTemplate jdbc;
@@ -237,8 +236,8 @@ class MemoryFactServiceTest {
 
   @Test
   void theTokenWindowKeepsATenthForTheFacts() throws Exception {
-    settings.updateMemory(crateId, "token-budget", 6);
-    settings.updateMemoryTokens(crateId, 200, "o200k_base");
+    settings.updateMode(crateId, "token-budget", 6);
+    settings.updateTokens(crateId, 200, "o200k_base");
     for (int i = 0; i < 12; i++) store("note " + i + " " + "word ".repeat(20), fact("employer", "Company " + i));
 
     var recalled = memory.recallFor(crateId, null, 8, null, null);
@@ -251,7 +250,7 @@ class MemoryFactServiceTest {
 
   @Test
   void switchedOffKeepsNoFacts() {
-    settings.updateMemoryFacts(crateId, false);
+    settings.updateFacts(crateId, false);
     store("I work at Acme", fact("employer", "Acme"));
     assertThat(mine()).isEmpty();
   }

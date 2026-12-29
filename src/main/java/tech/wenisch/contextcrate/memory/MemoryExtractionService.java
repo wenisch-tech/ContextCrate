@@ -34,9 +34,23 @@ public class MemoryExtractionService {
       + "{\"entities\":[{\"name\":\"...\",\"type\":\"...\",\"context\":\"...\"}],"
       + "\"facts\":[{\"subject\":\"...\",\"field\":\"\",\"value\":\"...\",\"statement\":\"...\",\"time\":\"current\"}]}."
       + UNTRUSTED;
+  static final String RELATIONS_PROMPT = FACTS_PROMPT.replace("statement is one self-contained sentence.",
+      "When a fact connects the subject with a name from your list or with 'user', also give that name as object and "
+          + "repeat it as value; when no field fits such a fact, give predicate, a short phrase read as 'subject predicate "
+          + "object', taken from PREDICATES or the fields when one of them means the same. Otherwise leave predicate and "
+          + "object empty. statement is one self-contained sentence.")
+      .replace("\"value\":\"...\",", "\"value\":\"...\",\"predicate\":\"\",\"object\":\"\",");
 
-  /** A fact about {@code subject}; {@code field} null or unknown makes it a loose fact. */
-  public record FactInput(String subject, String field, String value, String statement, String time) {}
+  /**
+   * A fact about {@code subject}. It fills {@code field}, or connects the subject to {@code object} by
+   * {@code predicate}; with neither it is a loose fact.
+   */
+  public record FactInput(String subject, String field, String value, String statement, String time, String predicate,
+      String object) {
+    public FactInput(String subject, String field, String value, String statement, String time) {
+      this(subject, field, value, statement, time, null, null);
+    }
+  }
 
   public record Extraction(List<EntityResolutionService.EntityInput> entities, List<FactInput> facts) {}
 
@@ -50,10 +64,11 @@ public class MemoryExtractionService {
   /**
    * @param types the crate's types; the model has to choose from them
    * @param wantFacts whether facts are wanted as well as names
+   * @param predicates the predicates in use, to be reused, or null when facts do not connect records
    * @return null when no model is configured or its reply was unusable
    */
   public Extraction extract(UUID crateId, String content, String role, List<MemoryStructureService.Type> types,
-      boolean wantFacts) {
+      boolean wantFacts, List<String> predicates) {
     try (var ignored = CrateContext.use(crateId)) {
       if (!llm.available()) return null;
       String text = content.length() > MAX_INPUT ? content.substring(0, MAX_INPUT) : content;
@@ -65,9 +80,12 @@ public class MemoryExtractionService {
               .collect(java.util.stream.Collectors.joining(", ")));
         header.append('\n');
       }
+      if (wantFacts && predicates != null && !predicates.isEmpty())
+        header.append("PREDICATES: ").append(String.join(", ", predicates)).append('\n');
       if (wantFacts) header.append("WRITTEN BY: ").append(role == null ? "unknown" : role).append('\n');
       var root = json(llm.complete(List.of(
-          new AnswerGenerationProvider.Message("system", wantFacts ? FACTS_PROMPT : NAMES_PROMPT),
+          new AnswerGenerationProvider.Message("system",
+              !wantFacts ? NAMES_PROMPT : predicates == null ? FACTS_PROMPT : RELATIONS_PROMPT),
           new AnswerGenerationProvider.Message("user", header + "<text>\n" + text + "\n</text>")), 0));
       if (!root.path("entities").isArray()) return null;
       List<EntityResolutionService.EntityInput> entities = new ArrayList<>();
@@ -77,7 +95,8 @@ public class MemoryExtractionService {
       List<FactInput> facts = new ArrayList<>();
       for (JsonNode item : root.path("facts"))
         facts.add(new FactInput(item.path("subject").asString(""), item.path("field").asString(""),
-            item.path("value").asString(""), item.path("statement").asString(""), item.path("time").asString("current")));
+            item.path("value").asString(""), item.path("statement").asString(""), item.path("time").asString("current"),
+            item.path("predicate").asString(""), item.path("object").asString("")));
       return new Extraction(entities, facts);
     } catch (Exception e) {
       log.warn("Memory extraction failed: crate={}: {}", crateId, e.toString());

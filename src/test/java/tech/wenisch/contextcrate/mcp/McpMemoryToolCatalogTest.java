@@ -22,4 +22,14 @@ class McpMemoryToolCatalogTest {
       if (required != null) for (var name : required) assertThat(properties.containsKey(name)).isTrue();
     }
   }
+
+  @Test
+  void factsCanConnectAndBeFollowed() {
+    var tools = new McpMemoryToolCatalog().tools();
+    var store = (Map<?, ?>) ((Map<?, ?>) tools.getFirst().get("inputSchema")).get("properties");
+    var fact = (Map<?, ?>) ((Map<?, ?>) ((Map<?, ?>) store.get("facts")).get("items")).get("properties");
+    assertThat(fact.keySet().stream().map(String::valueOf)).contains("predicate", "object");
+    var facts = (Map<?, ?>) ((Map<?, ?>) tools.getLast().get("inputSchema")).get("properties");
+    assertThat(facts.containsKey("hops")).isTrue();
+  }
 }

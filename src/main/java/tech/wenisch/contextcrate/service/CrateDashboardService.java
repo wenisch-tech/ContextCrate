@@ -79,7 +79,7 @@ public class CrateDashboardService {
     var summaries = sources.summaries(id).stream()
         .filter(value -> !value.source().getConnectorType().internal()).toList();
     RagSettings rag = ragSettings.current(id);
-    Quality quality = owner ? quality(id, rag) : null;
+    Quality quality = owner && !memory ? quality(id, rag) : null;
     return new Overview(memory, status(id, role, memory, summaries, quality), groups(id, summaries),
         setup(id, memory, rag), models(id), quality);
   }
@@ -115,8 +115,8 @@ public class CrateDashboardService {
     }
     if (runs.countByCrateIdAndStatusIn(id, List.of(RunStatus.RUNNING, RunStatus.PAUSED)) > 0)
       return new Status("busy", "Ingestion is running",
-          "New and changed documents become searchable as they are indexed.", "View sources",
-          base + "/sources");
+          "New and changed documents become searchable as they are indexed.", memory ? "Open operations" : "View sources",
+          base + (memory ? "/operations" : "/sources"));
     long broken = work.countByCrateIdAndStatusIn(id,
         List.of(WorkStatus.FAILED, WorkStatus.DEAD_LETTERED));
     if (broken > 0)
@@ -140,6 +140,9 @@ public class CrateDashboardService {
           : quality.unanswered() + " questions went unanswered this week",
           "The report shows which topics your sources do not cover.", "Open the report",
           base + "/evaluation/report");
+    if (memory)
+      return new Status("good", "Your memory is ready",
+          count + (count == 1 ? " entry is" : " entries are") + " searchable.", "Browse memory", base + "/memory");
     return new Status("good", "Your context is ready",
         count + (count == 1 ? " document is" : " documents are") + " searchable.",
         "Ask a question", base + "/chat");
@@ -204,9 +207,9 @@ public class CrateDashboardService {
       log.warn("Could not read the reranking settings of crate {}", crateId, exception);
     }
     String mode = rag.getRetrievalMode();
+    if (memory) return memorySetup(crateId, rag, reranking);
     List<OptionGroup> groups = new ArrayList<>();
-    if (!memory)
-      groups.add(new OptionGroup("Indexing", List.of(
+    groups.add(new OptionGroup("Indexing", List.of(
           new Option("Context headers", !"off".equals(rag.getContextHeaderVariant())),
           new Option("Propositions", "proposition".equals(rag.getRetrievalStrategy())),
           new Option("Document enrichment", rag.isEnrichmentEnabled()),
@@ -231,6 +234,39 @@ public class CrateDashboardService {
         new Option("Inline citations", rag.isInlineCitations()),
         new Option("Feedback", rag.isFeedbackEnabled()))));
     return groups;
+  }
+
+  /** A memory crate shows its own settings; the RAG features it does not use are left out. */
+  private List<OptionGroup> memorySetup(UUID crateId, RagSettings rag, boolean reranking) {
+    var memory = memorySettings.current(crateId);
+    String search = rag.getRetrievalMode();
+    String recall = switch (memory.getMode()) {
+      case "last-k" -> "Last " + memory.getLastK() + " entries";
+      case "token-budget" -> "Token window";
+      case "full" -> "Full";
+      default -> "Best matches";
+    };
+    return List.of(
+        new OptionGroup("Recall", List.of(new Option(recall, true), new Option("Sessions", memory.isSessionsEnabled()),
+            new Option("Summary memory", !"smart".equals(memory.getMode()) && summarySettings.current(crateId).isEnabled()))),
+        new OptionGroup("Knowledge", List.of(new Option("Name resolution", !"off".equals(memory.getEntitySource())),
+            new Option("Facts and conflicts", memory.isFactsEnabled()),
+            new Option("Connections, " + memory.getHopDepth() + (memory.getHopDepth() == 1 ? " hop" : " hops"),
+                memory.isRelationsEnabled()))),
+        new OptionGroup("Search", List.of(
+            new Option(search.substring(0, 1).toUpperCase(Locale.ROOT) + search.substring(1) + " search", true),
+            new Option("Propositions", "proposition".equals(rag.getRetrievalStrategy())),
+            new Option("Reranking", reranking), new Option("LLM reranking", rag.isLlmRerankEnabled()))));
+  }
+
+  private tech.wenisch.contextcrate.memory.MemorySettingsService memorySettings;
+  private tech.wenisch.contextcrate.memory.MemorySummarySettingsService summarySettings;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setMemorySettings(tech.wenisch.contextcrate.memory.MemorySettingsService memorySettings,
+      tech.wenisch.contextcrate.memory.MemorySummarySettingsService summarySettings) {
+    this.memorySettings = memorySettings;
+    this.summarySettings = summarySettings;
   }
 
   private tech.wenisch.contextcrate.embedding.LocalOnnxEmbeddingProvider localEmbeddings;

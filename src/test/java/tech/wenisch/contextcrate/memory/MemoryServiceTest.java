@@ -59,7 +59,7 @@ class MemoryServiceTest {
     return jdbc.queryForObject("select count(*) from " + table + " where crate_id = ?", Long.class, crateId);
   }
 
-  @Autowired tech.wenisch.contextcrate.answer.RagSettingsService ragSettings;
+  @Autowired MemorySettingsService ragSettings;
 
   @Test
   void memoryModeDecidesWhatRecallReturns() throws Exception {
@@ -67,12 +67,12 @@ class MemoryServiceTest {
     for (int i = 1; i <= 10; i++) memory.store(crateId, new MemoryService.StoreRequest("entry number " + i));
 
     assertThat(memory.recallMode(crateId)).isEqualTo("smart");
-    assertThat(ragSettings.current(crateId).getMemoryLastK()).isEqualTo(6);
+    assertThat(ragSettings.current(crateId).getLastK()).isEqualTo(6);
 
     SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
         jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class), null,
         AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
-    ragSettings.updateMemory(crateId, "last-k", 3);
+    ragSettings.updateMode(crateId, "last-k", 3);
     useKey(crateId, CrateMember.Role.VIEWER);
     assertThat(memory.recall(crateId, null, 8, null)).extracting(m -> m.entry().content())
         .containsExactly("entry number 10", "entry number 9", "entry number 8");
@@ -80,13 +80,13 @@ class MemoryServiceTest {
     SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
         jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class), null,
         AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
-    ragSettings.updateMemory(crateId, "full", 3);
+    ragSettings.updateMode(crateId, "full", 3);
     useKey(crateId, CrateMember.Role.VIEWER);
     assertThat(memory.recall(crateId, "", 8, null)).hasSize(10);
 
-    assertThatThrownBy(() -> ragSettings.updateMemory(crateId, "nonsense", 3)).isInstanceOf(IllegalArgumentException.class);
-    ragSettings.updateMemory(crateId, "last-k", 1000);
-    assertThat(ragSettings.current(crateId).getMemoryLastK()).isEqualTo(100);
+    assertThatThrownBy(() -> ragSettings.updateMode(crateId, "nonsense", 3)).isInstanceOf(IllegalArgumentException.class);
+    ragSettings.updateMode(crateId, "last-k", 1000);
+    assertThat(ragSettings.current(crateId).getLastK()).isEqualTo(100);
   }
 
   @Test
@@ -184,7 +184,7 @@ class MemoryServiceTest {
 
   @Test
   void aNewConversationMayRepeatWhatAnotherSaid() {
-    ragSettings.updateMemorySessions(crateId, true);
+    ragSettings.updateSessions(crateId, true);
 
     var first = memory.store(crateId, new MemoryService.StoreRequest("hello"));
     var other = memory.store(crateId, new MemoryService.StoreRequest("hello"));

@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Settings · ContextCrate</title><link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
 <body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header><main class="page">
-  <div class="mb-6"><p class="eyebrow">CONTROL PLANE</p><h1 class="page-title">Crate settings</h1><p class="page-copy">Manage this crate, how it retrieves and answers, and which models it uses.</p></div>
+  <div class="mb-6"><p class="eyebrow">CONTROL PLANE</p><h1 class="page-title">Crate settings</h1><p class="page-copy" th:text="${crate.kind.name() == 'MEMORY'} ? 'Manage this crate, what its memory keeps and recalls, and which models it uses.' : 'Manage this crate, how it retrieves and answers, and which models it uses.'">Manage this crate and which models it uses.</p></div>
   <div class="alert-success mb-4" role="status" th:if="${param.generalSaved != null}">General settings saved.</div>
   <div class="alert-success mb-4" role="status" th:if="${param.saved != null or param.providersSaved != null}">Settings saved.</div>
   <div class="alert-info mb-4" role="status" th:if="${param.systemPromptSaved != null}">System prompt saved.</div>
@@ -17,8 +17,16 @@
       <a href="#general" :class="{'active':active==='general'}">General</a>
       <a href="#backends" :class="{'active':active==='backends'}" th:if="${backends != null}">Storage &amp; search</a>
       <a href="#delete" :class="{'active':active==='delete'}">Delete crate</a>
+      <th:block th:if="${crate.kind.name() == 'MEMORY'}">
+      <p class="settings-nav__group">Agent memory</p>
+      <a href="#memory" :class="{'active':active==='memory'}">Recall</a>
+      <a href="#memory-conversations" :class="{'active':active==='memory-conversations'}">Sessions &amp; summary</a>
+      <a href="#memory-names" :class="{'active':active==='memory-names'}">Names &amp; facts</a>
+      <a href="#memory-connections" :class="{'active':active==='memory-connections'}">Connections</a>
+      <a href="#memory-search" :class="{'active':active==='memory-search'}">Search &amp; indexing</a>
+      </th:block>
+      <th:block th:unless="${crate.kind.name() == 'MEMORY'}">
       <p class="settings-nav__group">Retrieval &amp; answers</p>
-      <a href="#memory" :class="{'active':active==='memory'}" th:if="${crate.kind.name() == 'MEMORY'}">Memory</a>
       <a href="#retrieval" :class="{'active':active==='retrieval'}">Retrieval</a>
       <a href="#indexing" :class="{'active':active==='indexing'}">Indexing</a>
       <a href="#context-header" :class="{'active':active==='context-header'}">Chunk headers</a>
@@ -36,6 +44,7 @@
       <a href="#grounding" :class="{'active':active==='grounding'}">Grounding &amp; citations</a>
       <a href="#quality" :class="{'active':active==='quality'}">Answer quality</a>
       <a href="#system-prompt" :class="{'active':active==='system-prompt'}" th:if="${systemPrompt != null}">System prompt</a>
+      </th:block>
       <p class="settings-nav__group">Model providers</p>
       <a href="#embeddings" :class="{'active':active==='embeddings'}">Embeddings</a>
       <a href="#reranking" :class="{'active':active==='reranking'}">Reranking</a>
@@ -114,7 +123,7 @@
       </section>
 
       <!-- Retrieval & answers -->
-      <form method="post" class="space-y-4" th:action="@{/crates/{id}/settings/rag(id=${crate.id})}" x-data="{dirty:false,qt:false}" x-init="qt=$el.querySelector('#query-transformation-enabled').checked" @input="dirty=true" @change="dirty=true; if($event.target.id==='query-transformation-enabled') qt=$event.target.checked; if($event.target.name==='queryTransformationStrategies' && $event.target.checked){ $el.querySelectorAll('[name=queryTransformationStrategies]').forEach(c=>{ if(c!==$event.target && ($event.target.value==='auto' || c.value==='auto')) c.checked=false }) }">
+      <form method="post" class="space-y-4" th:if="${crate.kind.name() != 'MEMORY'}" th:action="@{/crates/{id}/settings/rag(id=${crate.id})}" x-data="{dirty:false,qt:false}" x-init="qt=$el.querySelector('#query-transformation-enabled').checked" @input="dirty=true" @change="dirty=true; if($event.target.id==='query-transformation-enabled') qt=$event.target.checked; if($event.target.name==='queryTransformationStrategies' && $event.target.checked){ $el.querySelectorAll('[name=queryTransformationStrategies]').forEach(c=>{ if(c!==$event.target && ($event.target.value==='auto' || c.value==='auto')) c.checked=false }) }">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <section id="retrieval" class="panel scroll-mt-24">
           <div class="panel-header"><div><h2 class="settings-title">Retrieval</h2><p class="settings-hint">How passages are found for searches and answers.</p></div></div>
@@ -283,19 +292,19 @@
         </div>
       </form>
 
-      <!-- Memory mode -->
-      <form method="post" th:if="${crate.kind.name() == 'MEMORY'}" th:action="@{/crates/{id}/settings/memory(id=${crate.id})}" x-data="{dirty:false,mode:'smart'}" x-init="mode=$el.querySelector('#memory-mode').value" @input="dirty=true" @change="dirty=true;mode=$el.querySelector('#memory-mode').value">
+      <!-- Agent memory -->
+      <form method="post" class="space-y-4" th:if="${crate.kind.name() == 'MEMORY'}" th:action="@{/crates/{id}/settings/memory(id=${crate.id})}" x-data="{dirty:false,mode:'smart'}" x-init="mode=$el.querySelector('#memory-mode').value" @input="dirty=true" @change="dirty=true;mode=$el.querySelector('#memory-mode').value">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <section id="memory" class="panel scroll-mt-24">
-          <div class="panel-header"><div><h2 class="settings-title">Memory</h2><p class="settings-hint">What an agent gets back when it recalls from this memory. Storing, browsing and forgetting are not affected.</p></div></div>
+          <div class="panel-header"><div><h2 class="settings-title">Recall</h2><p class="settings-hint">What an agent gets back when it recalls from this memory. Storing, browsing and forgetting are not affected.</p></div></div>
           <div class="panel-body space-y-4">
             <div class="field">
               <label class="field-label" for="memory-mode">Memory mode</label>
               <select class="input" id="memory-mode" name="memoryMode">
-                <option value="smart" th:selected="${rag.memoryMode == 'smart'}">Smart: the best matches for the question</option>
-                <option value="last-k" th:selected="${rag.memoryMode == 'last-k'}">Last K turns: only the newest entries</option>
-                <option value="token-budget" th:selected="${rag.memoryMode == 'token-budget'}">Token window: the newest entries that fit a token budget</option>
-                <option value="full" th:selected="${rag.memoryMode == 'full'}">Full: everything stored</option>
+                <option value="smart" th:selected="${memory.mode == 'smart'}">Smart: the best matches for the question</option>
+                <option value="last-k" th:selected="${memory.mode == 'last-k'}">Last K turns: only the newest entries</option>
+                <option value="token-budget" th:selected="${memory.mode == 'token-budget'}">Token window: the newest entries that fit a token budget</option>
+                <option value="full" th:selected="${memory.mode == 'full'}">Full: everything stored</option>
               </select>
               <p class="field-help" x-show="mode==='smart'">Searches the memory and returns the most relevant entries, ranked by relevance. Not exhaustive.</p>
               <p class="field-help" x-show="mode==='last-k'" x-cloak>Ignores the question and returns the newest K entries, oldest first, like a transcript.</p>
@@ -303,33 +312,28 @@
             </div>
             <div class="field" x-show="mode==='token-budget'" x-cloak>
               <label class="field-label" for="memory-token-budget">Token budget</label>
-              <input class="input" id="memory-token-budget" name="memoryTokenBudget" type="number" min="100" max="1000000" th:value="${rag.memoryTokenBudget}">
+              <input class="input" id="memory-token-budget" name="memoryTokenBudget" type="number" min="100" max="1000000" th:value="${memory.tokenBudget}">
               <p class="field-help">Recall returns the newest entries whose summed token cost fits; the oldest ones are left out (not deleted). Each entry costs its tokens plus 4. A summary, if enabled, counts against the budget first.</p>
               <label class="field-label" for="memory-tokenizer">Tokenizer</label>
               <select class="input" id="memory-tokenizer" name="memoryTokenizer">
-                <option value="o200k_base" th:selected="${rag.memoryTokenizer == 'o200k_base'}">o200k_base (GPT-4o and newer)</option>
-                <option value="cl100k_base" th:selected="${rag.memoryTokenizer == 'cl100k_base'}">cl100k_base (GPT-4, GPT-3.5)</option>
+                <option value="o200k_base" th:selected="${memory.tokenizer == 'o200k_base'}">o200k_base (GPT-4o and newer)</option>
+                <option value="cl100k_base" th:selected="${memory.tokenizer == 'cl100k_base'}">cl100k_base (GPT-4, GPT-3.5)</option>
               </select>
               <p class="field-help">Exact for OpenAI models, a close estimate for other models.</p>
             </div>
             <div class="field" x-show="mode==='last-k'" x-cloak>
               <label class="field-label" for="memory-last-k">Number of entries (K)</label>
-              <input class="input" id="memory-last-k" name="memoryLastK" type="number" min="1" max="100" th:value="${rag.memoryLastK}">
+              <input class="input" id="memory-last-k" name="memoryLastK" type="number" min="1" max="100" th:value="${memory.lastK}">
               <p class="field-help">Between 1 and 100. One entry is one stored message.</p>
             </div>
-            <div class="setting-row"><label for="memory-sessions"><strong>Sessions</strong><span>The agent is told to pass a session id with every call. When it sends none, the server creates one and returns it. Recall in the modes Full and Last K then reads one conversation. Smart search does not filter by session.</span></label><span class="switch"><input type="checkbox" id="memory-sessions" name="sessionsEnabled" th:checked="${rag.memorySessionsEnabled}"><span></span></span></div>
-            <div class="field">
-              <label class="field-label" for="memory-entity-source">Name resolution</label>
-              <select class="input" id="memory-entity-source" name="memoryEntitySource">
-                <option value="both" th:selected="${rag.memoryEntitySource == 'both'}">Agent and server: the answer model reads entries that arrive without names</option>
-                <option value="agent" th:selected="${rag.memoryEntitySource == 'agent'}">Agent only: resolve the names the agent passes</option>
-                <option value="server" th:selected="${rag.memoryEntitySource == 'server'}">Server only: the answer model reads every new entry</option>
-                <option value="off" th:selected="${rag.memoryEntitySource == 'off'}">Off</option>
-              </select>
-              <p class="field-help">Names in new entries are matched to known people and things. When unsure, the agent is told to ask the user, and the question also appears on the Memory page. Model calls make storing slower and send the text to the answer model.</p>
-            </div>
-            <div class="setting-row"><label for="memory-facts"><strong>Facts and conflicts</strong><span>Lasting facts are kept per person and thing. A newer one replaces the old or asks you, and recall shows what holds now. Entries are never changed. Needs name resolution; model calls make storing slower.</span></label><span class="switch"><input type="checkbox" id="memory-facts" name="memoryFactsEnabled" th:checked="${rag.memoryFactsEnabled}"><span></span></span></div>
-            <p class="field-help">Which types exist and which fields they have is set under <a class="underline" th:href="@{/crates/{id}/memory(id=${crate.id},tab='structure')}">Memory &rsaquo; Structure</a>.</p>
+          </div>
+        </section>
+
+        <section id="memory-conversations" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Sessions &amp; summary</h2><p class="settings-hint">How conversations are kept apart and condensed.</p></div></div>
+          <div class="panel-body space-y-4">
+            <div class="setting-row"><label for="memory-sessions"><strong>Sessions</strong><span>The agent is told to pass a session id with every call. When it sends none, the server creates one and returns it. Recall in the modes Full and Last K then reads one conversation. Smart search does not filter by session.</span></label><span class="switch"><input type="checkbox" id="memory-sessions" name="sessionsEnabled" th:checked="${memory.sessionsEnabled}"><span></span></span></div>
+            <p class="field-help" x-show="mode==='smart'">The summary memory is available in the modes Last K, Token window and Full.</p>
             <fieldset class="space-y-3" x-show="mode!=='smart'" x-cloak>
               <div class="setting-row"><label for="memory-summary"><strong>Summary memory</strong><span>New messages wait in a buffer. When the buffer is full, a model folds it into a short structured summary (facts, decisions, open questions); recall then returns the summary plus the messages since. The raw entries are kept.</span></label><span class="switch"><input type="checkbox" id="memory-summary" name="summaryEnabled" th:checked="${memorySummary.enabled}"><span></span></span></div>
               <div class="field md:max-w-xs"><label class="field-label" for="memory-summary-trigger">Update the summary after (messages)</label><input class="input" id="memory-summary-trigger" name="summaryTriggerMessages" type="number" min="2" max="200" th:value="${memorySummary.triggerMessages}"><p class="field-help">Between 2 and 200. In Last K mode only the newest K buffered messages are shown, so keep this at or below K.</p></div>
@@ -342,12 +346,57 @@
               </div>
             </fieldset>
           </div>
-          <div class="panel-footer"><span class="badge-warn" x-show="dirty" x-cloak>Unsaved changes</span><button class="btn-primary ml-auto">Save memory settings</button></div>
         </section>
+
+        <section id="memory-names" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Names &amp; facts</h2><p class="settings-hint">What the memory keeps about the people and things that entries mention.</p></div></div>
+          <div class="panel-body space-y-4">
+            <div class="field">
+              <label class="field-label" for="memory-entity-source">Name resolution</label>
+              <select class="input" id="memory-entity-source" name="memoryEntitySource">
+                <option value="both" th:selected="${memory.entitySource == 'both'}">Agent and server: the answer model reads entries that arrive without names</option>
+                <option value="agent" th:selected="${memory.entitySource == 'agent'}">Agent only: resolve the names the agent passes</option>
+                <option value="server" th:selected="${memory.entitySource == 'server'}">Server only: the answer model reads every new entry</option>
+                <option value="off" th:selected="${memory.entitySource == 'off'}">Off</option>
+              </select>
+              <p class="field-help">Names in new entries are matched to known people and things. When unsure, the agent is told to ask the user, and the question also appears on the Memory page. Model calls make storing slower and send the text to the answer model.</p>
+            </div>
+            <div class="setting-row"><label for="memory-facts"><strong>Facts and conflicts</strong><span>Lasting facts are kept per person and thing. A newer one replaces the old or asks you, and recall shows what holds now. Entries are never changed. Needs name resolution; model calls make storing slower.</span></label><span class="switch"><input type="checkbox" id="memory-facts" name="memoryFactsEnabled" th:checked="${memory.factsEnabled}"><span></span></span></div>
+            <p class="field-help">Which types exist and which fields they have is set under <a class="underline" th:href="@{/crates/{id}/memory(id=${crate.id},tab='structure')}">Memory &rsaquo; Structure</a>.</p>
+          </div>
+        </section>
+
+        <section id="memory-connections" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Connections</h2><p class="settings-hint">Facts can link two records, such as a person and the company they work at. Recall follows these links.</p></div></div>
+          <div class="panel-body space-y-4">
+            <div class="setting-row"><label for="memory-relations"><strong>Connect records</strong><span>Keeps facts as subject, relation and object, and matches different wordings of one relation. Needs facts and conflicts.</span></label><span class="switch"><input type="checkbox" id="memory-relations" name="memoryRelationsEnabled" th:checked="${memory.relationsEnabled}"><span></span></span></div>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="field"><label class="field-label" for="memory-hop-depth">Hop depth</label><input class="input" id="memory-hop-depth" name="memoryHopDepth" type="number" min="1" max="5" th:value="${memory.hopDepth}"><p class="field-help">How many links recall follows from a record: 1 shows its direct connections, 2 also what those are connected to. Between 1 and 5.</p></div>
+              <div class="field"><label class="field-label" for="memory-max-paths">Connection lines per recall</label><input class="input" id="memory-max-paths" name="memoryMaxPaths" type="number" min="1" max="100" th:value="${memory.maxPaths}"><p class="field-help">The most lines one recall adds. In token window mode they also stay within the share reserved for facts.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="memory-search" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Search &amp; indexing</h2><p class="settings-hint">How entries are indexed and, in Smart mode, found.</p></div></div>
+          <div class="panel-body grid gap-4 md:grid-cols-2">
+            <div class="field"><label class="field-label" for="mode">Search mode</label><select class="input" id="mode" name="retrievalMode"><option value="hybrid" th:selected="${rag.retrievalMode == 'hybrid'}">Hybrid</option><option value="fusion" th:selected="${rag.retrievalMode == 'fusion'}">Fusion (normalized scores)</option><option value="semantic" th:selected="${rag.retrievalMode == 'semantic'}">Semantic</option><option value="lexical" th:selected="${rag.retrievalMode == 'lexical'}">Lexical</option></select></div>
+            <div class="field"><label class="field-label" for="fusion-weight">Fusion: weight of the vector search</label><input class="input" id="fusion-weight" name="fusionVectorWeight" type="number" min="0" max="1" step="0.05" th:value="${rag.fusionVectorWeight}"><p class="field-help">Only used in fusion mode: 0 = keyword only, 0.5 = equal, 1 = vector only.</p></div>
+            <div class="field"><label class="field-label" for="retrieval-strategy">Indexing strategy</label><select class="input" id="retrieval-strategy" name="retrievalStrategy"><option value="standard" th:selected="${rag.retrievalStrategy == 'standard'}">Standard: index the text</option><option value="proposition" th:selected="${rag.retrievalStrategy == 'proposition'}">Propositions: index single statements</option></select><p class="field-help">Propositions make two answer-model calls per chunk before embedding and need both providers. Changing the strategy rebuilds the index in the background.</p></div>
+            <div class="field" id="proposition-policy-fields"><label class="field-label" for="proposition-policy">When proposition processing fails</label><select class="input" id="proposition-policy" name="propositionFailurePolicy"><option value="embed-source-chunk" th:selected="${rag.propositionFailurePolicy == 'embed-source-chunk'}">Index the text as it is</option><option value="skip-chunk" th:selected="${rag.propositionFailurePolicy == 'skip-chunk'}">Skip affected chunk</option><option value="fail-indexing" th:selected="${rag.propositionFailurePolicy == 'fail-indexing'}">Fail indexing</option></select></div>
+            <div class="field"><label class="field-label" for="indexing-parallel-requests">Parallel model requests</label><input class="input" id="indexing-parallel-requests" name="indexingMaxParallelRequests" type="number" min="1" max="64" th:value="${rag.indexingMaxParallelRequests}"><p class="field-help">Upper limit for the model requests that indexing sends at the same time.</p></div>
+          </div>
+        </section>
+
+        <div class="save-bar">
+          <p class="text-xs text-ink-500">All memory sections are saved together.</p>
+          <span class="badge-warn shrink-0" x-show="dirty" x-cloak>Unsaved changes</span>
+          <button class="btn-primary shrink-0" type="submit">Save memory settings</button>
+        </div>
       </form>
 
       <!-- System prompt -->
-      <form method="post" th:if="${systemPrompt != null}" th:action="@{/crates/{id}/settings/system-prompt(id=${crate.id})}" x-data="{dirty:false}" @input="dirty=true">
+      <form method="post" th:if="${systemPrompt != null and crate.kind.name() != 'MEMORY'}" th:action="@{/crates/{id}/settings/system-prompt(id=${crate.id})}" x-data="{dirty:false}" @input="dirty=true">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <section id="system-prompt" class="panel scroll-mt-24" th:attr="x-data=|{text: $el.querySelector('textarea').value, max: ${systemPrompt.maxLength}}|">
           <div class="panel-header"><div><h2 class="settings-title">System prompt</h2><p class="settings-hint">Instructions for the answer model of this crate: tone, language, format or subject focus.</p></div></div>
@@ -445,7 +494,7 @@
         </section>
 
         <section id="answer-model" class="panel scroll-mt-24">
-          <div class="panel-header"><div><h2 class="settings-title">Answer model</h2><p class="settings-hint">OpenAI-compatible chat completions used for answers, grading and verification.</p></div><label class="switch-labelled" for="answerEnabled"><span>Enabled</span><span class="switch"><input type="checkbox" id="answerEnabled" name="answeringEnabled" th:checked="${answerProvider.enabled}"><span></span></span></label></div>
+          <div class="panel-header"><div><h2 class="settings-title">Answer model</h2><p class="settings-hint" th:text="${crate.kind.name() == 'MEMORY'} ? 'OpenAI-compatible chat completions that read names, facts and connections, and write summaries.' : 'OpenAI-compatible chat completions used for answers, grading and verification.'">OpenAI-compatible chat completions.</p></div><label class="switch-labelled" for="answerEnabled"><span>Enabled</span><span class="switch"><input type="checkbox" id="answerEnabled" name="answeringEnabled" th:checked="${answerProvider.enabled}"><span></span></span></label></div>
           <div class="panel-body space-y-4">
             <div class="field md:max-w-sm" th:if="${!#lists.isEmpty(sharedAnswers)}"><label class="field-label" for="answering-shared">Model</label><select class="input" id="answering-shared" name="answeringSharedModelId"><option value="" th:if="${allowCustomEndpoints or sharedSelection.answering == null}">Custom endpoint</option><option th:each="o:${sharedAnswers}" th:value="${o.id}" th:text="${o.name}" th:selected="${o.id == sharedSelection.answering}"></option></select><p class="field-help" th:if="${sharedSelection.answering != null}">Endpoint and credentials for this model are managed by your administrator.</p></div>
             <div id="answering-custom-fields" class="grid gap-4 md:grid-cols-6">

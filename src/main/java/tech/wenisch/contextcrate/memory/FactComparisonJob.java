@@ -102,7 +102,7 @@ public class FactComparisonJob {
   /** One batch of waiting comparisons, oldest first. */
   void sweep() {
     Instant stale = Instant.now().minus(STALE);
-    var waiting = jdbc.query("select id, crate_id, entity_id, statement, valid_from, confirmed from memory_fact where compared = false"
+    var waiting = jdbc.query("select id, crate_id, entity_id, statement, valid_from, confirmed from memory_fact where compared = false and predicate is null"
         + " and status in ('current','disputed') and (claimed_at is null or claimed_at < ?) order by valid_from, created_at"
         + " limit " + BATCH, (rs, i) -> new Loose(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
             rs.getObject(3, UUID.class), rs.getString(4), rs.getTimestamp(5).toInstant(), rs.getBoolean(6)), Timestamp.from(stale));
@@ -121,7 +121,7 @@ public class FactComparisonJob {
   private void compare(Loose fact) throws Exception {
     if (!facts.active(fact.crateId())) return;
     var others = jdbc.query("select id, crate_id, entity_id, statement, valid_from, confirmed from memory_fact f where crate_id = ? and"
-        + " entity_id = ? and id <> ? and field is null and status in ('current','disputed') and not exists (select 1 from"
+        + " entity_id = ? and id <> ? and field is null and predicate is null and status in ('current','disputed') and not exists (select 1 from"
         + " memory_fact_conflict c where (c.fact_a = f.id and c.fact_b = ?) or (c.fact_b = f.id and c.fact_a = ?))"
         + " order by valid_from desc", (rs, i) -> new Loose(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
             rs.getObject(3, UUID.class), rs.getString(4), rs.getTimestamp(5).toInstant(), rs.getBoolean(6)),

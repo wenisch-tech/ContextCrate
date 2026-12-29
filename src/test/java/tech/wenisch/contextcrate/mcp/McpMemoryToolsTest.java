@@ -79,11 +79,37 @@ class McpMemoryToolsTest {
   }
 
   @Test
+  void connectionsArePassedInAndShown() throws Exception {
+    var source = UUID.randomUUID();
+    var line = new tech.wenisch.contextcrate.memory.MemoryFactService.Connection("Anna -employer-> Corvus", List.of(source));
+    when(memory.store(any(), any())).thenReturn(new MemoryService.StoreResult(UUID.randomUUID(), Instant.now(), true));
+    call("memory_store", "{\"content\":\"x\",\"facts\":[{\"subject\":\"Anna\",\"predicate\":\"works on\",\"object\":\"Falcon\"}]}");
+    var request = org.mockito.ArgumentCaptor.forClass(MemoryService.StoreRequest.class);
+    verify(memory).store(any(), request.capture());
+    assertThat(request.getValue().facts().getFirst().predicate()).isEqualTo("works on");
+    assertThat(request.getValue().facts().getFirst().object()).isEqualTo("Falcon");
+
+    when(memory.factsAbout(crate.getId(), "Anna")).thenReturn(List.of());
+    when(memory.connections(crate.getId(), "Anna", 3)).thenReturn(List.of(line));
+    var facts = call("memory_facts", "{\"entity\":\"Anna\",\"hops\":3}");
+    assertThat(text(facts)).contains("Connections:", "- Anna -employer-> Corvus");
+    assertThat(String.valueOf(facts)).contains(source.toString());
+
+    var match = match("Anna is at Corvus");
+    when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of(match)));
+    when(memory.factsFor(any(), any(), any())).thenReturn(new tech.wenisch.contextcrate.memory.MemoryFactService.Knowledge(
+        "Known connections:\n- Anna -employer-> Corvus\n", Map.of(), List.of(), 10, true, List.of(line)));
+    var recall = call("memory_recall", "{\"query\":\"Anna\"}");
+    assertThat(text(recall)).contains("Known connections:");
+    assertThat(String.valueOf(recall)).contains("connections", source.toString());
+  }
+
+  @Test
   void recallShowsKnownFactsAndNotesOutdatedEntries() throws Exception {
     var match = match("I work at Acme");
     when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of(match)));
     when(memory.factsFor(any(), any(), any())).thenReturn(new tech.wenisch.contextcrate.memory.MemoryFactService.Knowledge(
-        "- user: employer Corvus\n", Map.of(match.entry().id(), "outdated: employer is now Corvus"), List.of(), 10, false));
+        "- user: employer Corvus\n", Map.of(match.entry().id(), "outdated: employer is now Corvus"), List.of(), 10, false, List.of()));
 
     var result = call("memory_recall", "{\"query\":\"work\"}");
 
@@ -95,7 +121,7 @@ class McpMemoryToolsTest {
   void recordsAnswerWhenNoEntryMatches() throws Exception {
     when(memory.recallFor(any(), any(), anyInt(), any(), any())).thenReturn(recalled("smart", List.of()));
     when(memory.factsFor(any(), any(), any())).thenReturn(new tech.wenisch.contextcrate.memory.MemoryFactService.Knowledge(
-        "- Rex: status healthy\n", Map.of(), List.of(), 5, true));
+        "- Rex: status healthy\n", Map.of(), List.of(), 5, true, List.of()));
 
     var result = call("memory_recall", "{\"query\":\"How is Rex?\"}");
 

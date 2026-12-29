@@ -11,7 +11,7 @@
           <p th:text="${overview.status.detail}"></p>
           <div class="ov-actions">
             <a class="ov-btn ov-btn-primary" th:if="${overview.status.href != null}" th:href="@{${overview.status.href}}" th:text="${overview.status.action}"></a>
-            <a class="ov-btn" th:if="${overview.status.href == null or !#strings.endsWith(overview.status.href,'/chat')}" th:href="@{/crates/{id}/chat(id=${crate.id})}"><i data-lucide="message-square" class="size-4"></i>Chat</a>
+            <a class="ov-btn" th:if="${!overview.memory and (overview.status.href == null or !#strings.endsWith(overview.status.href,'/chat'))}" th:href="@{/crates/{id}/chat(id=${crate.id})}"><i data-lucide="message-square" class="size-4"></i>Chat</a>
             <a class="ov-btn" th:if="${!overview.memory and crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).EDITOR) and (overview.status.href == null or !#strings.endsWith(overview.status.href,'/sources/new'))}" th:href="@{/crates/{id}/sources/new(id=${crate.id})}"><i data-lucide="plus" class="size-4"></i>New source</a>
           </div>
         </div>
@@ -52,8 +52,10 @@
         <div class="ov-line" aria-hidden="true"><span></span></div>
 
         <div class="ov-col" data-refresh="answers">
-          <h2>Answers</h2>
-          <a class="ov-node" th:href="@{/crates/{id}/chat(id=${crate.id})}"><i data-lucide="message-square" class="size-5"></i><span><b>Ask this crate</b><small>Answers with citations</small></span></a>
+          <h2 th:text="${overview.memory} ? 'Memory' : 'Answers'">Answers</h2>
+          <a class="ov-node" th:if="${overview.memory}" th:href="@{/crates/{id}/memory(id=${crate.id})}"><i data-lucide="brain" class="size-5"></i><span><b>Records</b><small>What is known, and open questions</small></span></a>
+          <a class="ov-node" th:if="${overview.memory}" th:href="@{/crates/{id}/memory/graph(id=${crate.id})}"><i data-lucide="waypoints" class="size-5"></i><span><b>Memory graph</b><small>How records are connected</small></span></a>
+          <a class="ov-node" th:unless="${overview.memory}" th:href="@{/crates/{id}/chat(id=${crate.id})}"><i data-lucide="message-square" class="size-5"></i><span><b>Ask this crate</b><small>Answers with citations</small></span></a>
           <th:block th:if="${overview.quality != null}">
             <a class="ov-node ov-quality" th:href="@{/crates/{id}/evaluation(id=${crate.id})}">
               <i data-lucide="gauge" class="size-5"></i>
@@ -71,22 +73,22 @@
 
   <div class="ov-wrap">
     <dl class="ov-strip" aria-label="Crate metrics">
-      <div><dt>Sources</dt><dd th:data-initial="${liveSnapshot.metrics.sources}" th:text="${liveSnapshot.metrics.sources}" x-text="state?.metrics?.sources ?? $el.dataset.initial"></dd></div>
-      <div><dt>Jobs</dt><dd th:data-initial="${liveSnapshot.metrics.jobs}" th:text="${liveSnapshot.metrics.jobs}" x-text="state?.metrics?.jobs ?? $el.dataset.initial"></dd></div>
+      <div th:unless="${overview.memory}"><dt>Sources</dt><dd th:data-initial="${liveSnapshot.metrics.sources}" th:text="${liveSnapshot.metrics.sources}" x-text="state?.metrics?.sources ?? $el.dataset.initial"></dd></div>
+      <div th:unless="${overview.memory}"><dt>Jobs</dt><dd th:data-initial="${liveSnapshot.metrics.jobs}" th:text="${liveSnapshot.metrics.jobs}" x-text="state?.metrics?.jobs ?? $el.dataset.initial"></dd></div>
       <div><dt>Active runs</dt><dd th:data-initial="${liveSnapshot.metrics.activeRuns}" th:text="${liveSnapshot.metrics.activeRuns}" x-text="state?.metrics?.activeRuns ?? $el.dataset.initial"></dd></div>
       <div><dt>Failed work</dt><dd th:data-initial="${liveSnapshot.metrics.failedWork}" th:text="${liveSnapshot.metrics.failedWork}" :class="{'text-bad-500': Number(state?.metrics?.failedWork ?? $el.dataset.initial) > 0}" x-text="state?.metrics?.failedWork ?? $el.dataset.initial"></dd></div>
       <div><dt>Unindexed</dt><dd th:data-initial="${liveSnapshot.metrics.unindexedDocuments}" th:text="${liveSnapshot.metrics.unindexedDocuments}" :class="{'text-warn-500': Number(state?.metrics?.unindexedDocuments ?? $el.dataset.initial) > 0}" x-text="state?.metrics?.unindexedDocuments ?? $el.dataset.initial"></dd></div>
     </dl>
 
     <section class="ov-section">
-      <div class="ov-title"><h2>RAG setup</h2><a th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}" th:href="@{/crates/{id}/settings(id=${crate.id})}">Change settings</a></div>
+      <div class="ov-title"><h2 th:text="${overview.memory} ? 'Memory setup' : 'RAG setup'">RAG setup</h2><a th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}" th:href="@{/crates/{id}/settings(id=${crate.id})}">Change settings</a></div>
       <dl class="ov-rows">
         <div th:each="group : ${overview.setup}"><dt th:text="${group.title}"></dt><dd><ul class="ov-tags"><li th:each="option : ${group.options}" th:classappend="${option.on} ? 'is-on'"><span th:text="${option.name}"></span><span class="sr-only" th:text="${option.on} ? ', on' : ', off'"></span></li></ul></dd></div>
         <div th:if="${!overview.models.empty}"><dt>Models</dt><dd class="ov-models"><p th:each="model : ${overview.models}"><span th:text="${model.label}"></span><code th:text="${model.value}"></code></p></dd></div>
       </dl>
     </section>
 
-    <section class="ov-section">
+    <section class="ov-section" th:unless="${overview.memory}">
       <div class="ov-title"><h2>Recent ingestion runs</h2><a th:href="@{/crates/{id}/sources(id=${crate.id})}">Manage sources</a></div>
       <div class="ov-panel overflow-x-auto"><table class="data-table"><thead><tr><th>Job</th><th>Source</th><th>Stage</th><th>Status</th><th>Started</th></tr></thead>
         <tbody x-show="!state"><tr th:each="run:${liveSnapshot.runs}"><td><a class="font-semibold text-brand-400" th:href="@{/crates/{crateId}/runs/{id}(crateId=${crate.id},id=${run.id})}" th:text="${run.job}"></a></td><td th:text="${run.source}"></td><td th:text="${run.stage ?: '—'}"></td><td><span class="badge" th:text="${#strings.replace(run.status.name(),'_',' ')}"></span></td><td th:text="${run.startedAt}"></td></tr><tr th:if="${liveSnapshot.runs.empty}"><td colspan="5" class="empty-state">No runs yet. Create a source and ingestion job to begin.</td></tr></tbody>
@@ -101,7 +103,7 @@
           <div class="analytics-chart analytics-chart-brand" role="img" aria-label="New documents by hour during the last 24 hours"><div class="analytics-bar" th:each="point:${activity.hourly}" th:style="|height:${point.percent}%|" th:title="|${point.label} UTC: ${point.value} documents|"></div></div></article>
         <article th:with="activity=${liveSnapshot.analytics.indexingActivity}"><h3>Indexing activity</h3><p><strong th:text="${activity.last24Hours}">0</strong> Documents indexed, <span th:text="${activity.previous24Hours}">0</span> the 24h before</p>
           <div class="analytics-chart analytics-chart-cyan" role="img" aria-label="Documents indexed by hour during the last 24 hours"><div class="analytics-bar" th:each="point:${activity.hourly}" th:style="|height:${point.percent}%|" th:title="|${point.label} UTC: ${point.value} documents|"></div></div></article>
-        <article th:with="activity=${liveSnapshot.analytics.sourcesMonitored}"><h3>Sources monitored</h3><p><strong th:text="${activity.last24Hours}">0</strong> source checks, <span th:text="${activity.previous24Hours}">0</span> the 24h before</p>
+        <article th:unless="${overview.memory}" th:with="activity=${liveSnapshot.analytics.sourcesMonitored}"><h3>Sources monitored</h3><p><strong th:text="${activity.last24Hours}">0</strong> source checks, <span th:text="${activity.previous24Hours}">0</span> the 24h before</p>
           <div class="analytics-chart" role="img" aria-label="Sources checked by hour during the last 24 hours"><div class="analytics-bar" th:each="point:${activity.hourly}" th:style="|height:${point.percent}%|" th:title="|${point.label} UTC: ${point.value} sources|"></div></div></article>
       </div>
     </section>

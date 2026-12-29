@@ -119,15 +119,30 @@ public class MemoryStructureService {
     return types(crateId);
   }
 
-  /** Facts whose record's type no longer has their field become loose sentences. */
+  /**
+   * Facts whose record's type no longer has their field become loose sentences; those that connect two records stay
+   * connections, under the field's key as predicate.
+   */
   void loosenFacts(UUID crateId, List<Type> types) {
     var allowed = new java.util.HashSet<String>();
     types.forEach(t -> t.fields().forEach(f -> allowed.add(t.type() + "." + f.field())));
-    for (var row : jdbc.queryForList("select f.id, f.field, f.statement, e.type from memory_fact f join memory_entity e"
-        + " on e.id = f.entity_id where f.crate_id = ? and f.field is not null", crateId))
-      if (!allowed.contains(row.get("type") + "." + row.get("field")))
+    for (var row : jdbc.queryForList("select f.id, f.field, f.statement, f.object_entity_id, f.object_mention_id, e.type"
+        + " from memory_fact f join memory_entity e on e.id = f.entity_id where f.crate_id = ? and f.field is not null",
+        crateId)) {
+      if (allowed.contains(row.get("type") + "." + row.get("field"))) continue;
+      if (row.get("object_entity_id") == null && row.get("object_mention_id") == null) {
         jdbc.update("update memory_fact set field = null, normalized = ?, compared = true where id = ?",
             GraphModel.normalize((String) row.get("statement")), row.get("id"));
+        continue;
+      }
+      String key = (String) row.get("field");
+      jdbc.update("update memory_fact set field = null, predicate = ? where id = ?", key, row.get("id"));
+      boolean stillAField = types.stream().anyMatch(t -> t.fields().stream().anyMatch(f -> f.field().equals(key)));
+      if (!stillAField && jdbc.queryForObject("select count(*) from memory_predicate where crate_id = ? and"
+          + " predicate_key = ?", Long.class, crateId, key) == 0)
+        jdbc.update("insert into memory_predicate (crate_id, predicate_key, label, created_at) values (?,?,?,?)", crateId,
+            key, key.replace('_', ' '), java.sql.Timestamp.from(java.time.Instant.now()));
+    }
   }
 
   /** Writes the rows only; used by {@link #save} and by the restore of a backup. */

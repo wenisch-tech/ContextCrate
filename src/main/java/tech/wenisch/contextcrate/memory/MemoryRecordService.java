@@ -31,9 +31,14 @@ public class MemoryRecordService {
   /**
    * @param current facts that hold or are disputed
    * @param history outdated and corrected facts
+   * @param incoming facts of other records that point to this one
    */
   public record Card(Summary record, List<Alias> aliases, List<MemoryStructureService.Field> fields,
-      List<MemoryFactService.Fact> current, List<MemoryFactService.Fact> history) {}
+      List<MemoryFactService.Fact> current, List<MemoryFactService.Fact> history, List<MemoryFactService.Fact> incoming) {}
+
+  /** @param targets every field and predicate that another one can be merged into, with its name */
+  public record Predicates(List<PredicateResolutionService.Predicate> predicates,
+      List<PredicateResolutionService.Question> questions, java.util.Map<String, String> targets) {}
 
   private final JdbcTemplate jdbc;
   private final MemoryService memory;
@@ -41,9 +46,14 @@ public class MemoryRecordService {
   private final MemoryFactService facts;
   private final EntityResolutionService entities;
   private final AuditLogRepository audits;
+  private final PredicateResolutionService predicates;
+  private final MemoryGraphService graph;
 
   public MemoryRecordService(JdbcTemplate jdbc, MemoryService memory, MemoryStructureService structure,
-      MemoryFactService facts, EntityResolutionService entities, AuditLogRepository audits) {
+      MemoryFactService facts, EntityResolutionService entities, AuditLogRepository audits,
+      PredicateResolutionService predicates, MemoryGraphService graph) {
+    this.predicates = predicates;
+    this.graph = graph;
     this.jdbc = jdbc;
     this.memory = memory;
     this.structure = structure;
@@ -102,7 +112,8 @@ public class MemoryRecordService {
     var all = facts.factsOf(crateId, id);
     return new Card(record, aliases, structure.fields(crateId, record.type()),
         all.stream().filter(f -> "current".equals(f.status()) || "disputed".equals(f.status())).toList(),
-        all.stream().filter(f -> "outdated".equals(f.status()) || "corrected".equals(f.status())).toList());
+        all.stream().filter(f -> "outdated".equals(f.status()) || "corrected".equals(f.status())).toList(),
+        facts.pointingTo(crateId, id));
   }
 
   private List<Summary> summaries(UUID crateId, UUID only) {
@@ -226,6 +237,50 @@ public class MemoryRecordService {
     memory.requireMemory(crateId, CrateMember.Role.EDITOR);
     facts.delete(crateId, factId, version);
     audit(crateId, "MEMORY_FACT_DELETED", factId.toString());
+  }
+
+  // ---- connections -----------------------------------------------------------------------------
+
+  /** Connects a record to another one by hand. */
+  public UUID connect(UUID crateId, UUID recordId, String predicate, UUID objectId, String statement) {
+    memory.requireMemory(crateId, CrateMember.Role.EDITOR);
+    UUID id = facts.connect(crateId, recordId, predicate, objectId, statement, MemoryService.actor());
+    audit(crateId, "MEMORY_FACT_ADDED", id.toString());
+    return id;
+  }
+
+  public Predicates predicates(UUID crateId) {
+    memory.requireMemory(crateId, CrateMember.Role.VIEWER);
+    return new Predicates(predicates.list(crateId), predicates.questions(crateId), predicates.targets(crateId));
+  }
+
+  /** @param answer same, inverse or different */
+  public void answerPredicate(UUID crateId, UUID questionId, String answer) {
+    memory.requireMemory(crateId, CrateMember.Role.EDITOR);
+    facts.answerPredicate(crateId, questionId, answer);
+    audit(crateId, "MEMORY_PREDICATE_ANSWERED", questionId.toString());
+  }
+
+  public void mergePredicates(UUID crateId, String predicate, String into, boolean inverse) {
+    memory.requireMemory(crateId, CrateMember.Role.EDITOR);
+    facts.mergePredicates(crateId, predicate, into, inverse);
+    audit(crateId, "MEMORY_PREDICATE_MERGED", crateId.toString());
+  }
+
+  public void removePredicateAlias(UUID crateId, String alias) {
+    memory.requireMemory(crateId, CrateMember.Role.EDITOR);
+    facts.removePredicateAlias(crateId, alias);
+    audit(crateId, "MEMORY_PREDICATE_ALIAS_REMOVED", crateId.toString());
+  }
+
+  public MemoryGraphService.View graph(UUID crateId) {
+    memory.requireMemory(crateId, CrateMember.Role.VIEWER);
+    return graph.view(crateId);
+  }
+
+  public MemoryGraphService.Detail graphRecord(UUID crateId, UUID recordId) {
+    memory.requireMemory(crateId, CrateMember.Role.VIEWER);
+    return graph.detail(crateId, recordId);
   }
 
   // ---- internals -------------------------------------------------------------------------------

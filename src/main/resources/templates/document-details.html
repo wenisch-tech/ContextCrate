@@ -40,7 +40,7 @@
     <aside class="ov-aside">
       <h2>Where it came from</h2>
       <dl class="ov-facts">
-        <div><dt>Source</dt><dd><a th:href="@{/crates/{crateId}/sources/{sourceId}(crateId=${crate.id},sourceId=${source.id})}" th:text="${source.name}"></a></dd></div>
+        <div><dt>Source</dt><dd><a th:if="${crate.kind.name() != 'MEMORY'}" th:href="@{/crates/{crateId}/sources/{sourceId}(crateId=${crate.id},sourceId=${source.id})}" th:text="${source.name}"></a><span th:if="${crate.kind.name() == 'MEMORY'}" th:text="${source.name}"></span></dd></div>
         <div><dt>Ingestion run</dt><dd><a th:href="@{/crates/{crateId}/runs/{runId}(crateId=${crate.id},runId=${run.id})}"><time th:datetime="${run.startedAt}" th:text="${run.startedAt}"></time></a> <small th:text="${#strings.toLowerCase(#strings.replace(run.status.name(),'_',' '))}"></small></dd></div>
         <div><dt>Added</dt><dd><time th:datetime="${document.createdAt}" th:text="${document.createdAt}"></time></dd></div>
         <div th:if="${document.indexedAt != null}"><dt>Indexed</dt><dd><time th:datetime="${document.indexedAt}" th:text="${document.indexedAt}"></time> <small th:if="${document.indexedAtEstimated}">(estimated)</small></dd></div>

@@ -15,7 +15,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.domain.Crate;
 import tech.wenisch.contextcrate.service.CrateService;
 
@@ -34,7 +33,7 @@ class MemorySummaryTest {
   @Autowired MemoryService memory;
   @Autowired CrateService crates;
   @Autowired JdbcTemplate jdbc;
-  @Autowired RagSettingsService rag;
+  @Autowired MemorySettingsService rag;
   @Autowired MemorySummarySettingsService summarySettings;
   UUID crateId;
   final List<String> inputs = new ArrayList<>();
@@ -72,14 +71,14 @@ class MemorySummaryTest {
   }
 
   private void enable(String mode, int trigger, boolean sessions) {
-    rag.updateMemory(crateId, mode, 6);
-    rag.updateMemorySessions(crateId, sessions);
+    rag.updateMode(crateId, mode, 6);
+    rag.updateSessions(crateId, sessions);
     summarySettings.update(crateId, true, trigger);
   }
 
   @Test
   void theBufferIsFoldedIntoAStructuredSummaryAndRecallReturnsSummaryPlusNewerEntries() throws Exception {
-    rag.updateMemory(crateId, "full", 6);
+    rag.updateMode(crateId, "full", 6);
     for (int i = 1; i <= 3; i++) store("message " + i, i % 2 == 1 ? "user" : "assistant", null);
     summarySettings.update(crateId, true, 4);
 
@@ -113,7 +112,7 @@ class MemorySummaryTest {
 
   @Test
   void aBadOrMissingModelReplyKeepsTheOldStateAndNeverFailsAStore() throws Exception {
-    rag.updateMemory(crateId, "last-k", 6);
+    rag.updateMode(crateId, "last-k", 6);
     summarySettings.update(crateId, true, 2);
     store("one", "user", null);
     store("two", "user", null);
@@ -135,7 +134,7 @@ class MemorySummaryTest {
 
   @Test
   void smartModeNeverSummarises() {
-    rag.updateMemory(crateId, "smart", 6);
+    rag.updateMode(crateId, "smart", 6);
     summarySettings.update(crateId, true, 2);
     store("one", "user", null);
     store("two", "user", null);

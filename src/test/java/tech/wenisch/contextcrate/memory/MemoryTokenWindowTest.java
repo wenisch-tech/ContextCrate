@@ -13,7 +13,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tech.wenisch.contextcrate.domain.Crate;
 import tech.wenisch.contextcrate.service.CrateService;
 
@@ -29,7 +28,7 @@ class MemoryTokenWindowTest {
   @Autowired MemoryService memory;
   @Autowired CrateService crates;
   @Autowired JdbcTemplate jdbc;
-  @Autowired RagSettingsService rag;
+  @Autowired MemorySettingsService rag;
   @Autowired TokenCounter counter;
   UUID crateId;
 
@@ -54,9 +53,9 @@ class MemoryTokenWindowTest {
   void theOldestEntriesDropOutWhenTheBudgetIsFull() throws Exception {
     for (int i = 1; i <= 5; i++) memory.store(crateId, new MemoryService.StoreRequest("message number " + i));
     int each = cost("message number 1");
-    rag.updateMemory(crateId, "token-budget", 6);
+    rag.updateMode(crateId, "token-budget", 6);
 
-    rag.updateMemoryTokens(crateId, 100 * 100, "o200k_base");
+    rag.updateTokens(crateId, 100 * 100, "o200k_base");
     var all = memory.recallFor(crateId, null, 8, null, null);
     assertThat(all.entries()).hasSize(5);
     assertThat(all.window().hidden()).isZero();
@@ -65,7 +64,7 @@ class MemoryTokenWindowTest {
     String filler = "alpha beta gamma delta ".repeat(10);
     for (int i = 1; i <= 4; i++) memory.store(crateId, new MemoryService.StoreRequest("m" + i + " " + filler));
     int big = cost("m1 " + filler);
-    rag.updateMemoryTokens(crateId, Math.max(100, 2 * big + 1), "o200k_base");
+    rag.updateTokens(crateId, Math.max(100, 2 * big + 1), "o200k_base");
     var window = memory.recallFor(crateId, null, 8, null, null);
     int fit = (Math.max(100, 2 * big + 1)) / big;
     assertThat(window.entries()).hasSize(fit);
@@ -81,8 +80,8 @@ class MemoryTokenWindowTest {
   @Test
   void aTokenizerChangeRecountsLazily() throws Exception {
     memory.store(crateId, new MemoryService.StoreRequest("hello world"));
-    rag.updateMemory(crateId, "token-budget", 6);
-    rag.updateMemoryTokens(crateId, 1000, "cl100k_base");
+    rag.updateMode(crateId, "token-budget", 6);
+    rag.updateTokens(crateId, 1000, "cl100k_base");
     memory.recallFor(crateId, null, 8, null, null);
     assertThat(jdbc.queryForObject("select memory_tokenizer from normalized_document where crate_id = ? and identity_uri like 'memory://%'",
         String.class, crateId)).isEqualTo("cl100k_base");
@@ -92,8 +91,8 @@ class MemoryTokenWindowTest {
   void theNewestEntryIsReturnedEvenWhenItAloneIsOverTheBudget() throws Exception {
     memory.store(crateId, new MemoryService.StoreRequest("small"));
     memory.store(crateId, new MemoryService.StoreRequest("word ".repeat(500)));
-    rag.updateMemory(crateId, "token-budget", 6);
-    rag.updateMemoryTokens(crateId, 100, "o200k_base");
+    rag.updateMode(crateId, "token-budget", 6);
+    rag.updateTokens(crateId, 100, "o200k_base");
     var recalled = memory.recallFor(crateId, null, 8, null, null);
     assertThat(recalled.entries()).hasSize(1);
     assertThat(recalled.window().exceeds()).isTrue();

@@ -32,8 +32,12 @@ const csrf = () => {
 /**
  * Knowledge graph explorer: WebGL graph (sigma.js) with ForceAtlas2 layout, colour by community per hierarchy level,
  * zoom controls, search, type filter and a detail panel for entities and communities.
+ *
+ * With a `dataUrl` it shows another graph of the same shape, such as the records of a memory crate: that has no
+ * communities, so nodes are coloured by their type.
  */
-export function knowledgeGraph(crateId) {
+export function knowledgeGraph(crateId, dataUrl) {
+  const base = dataUrl || `/api/v1/crates/${crateId}/graph`;
   // Not reactive on purpose: Alpine must not wrap the renderer or the graph in proxies.
   let renderer = null, graph = null, layout = null, layoutTimer = null, themeObserver = null;
   let highlight = null; // Set of node ids to keep in colour, or null
@@ -62,7 +66,7 @@ export function knowledgeGraph(crateId) {
 
     async init() {
       try {
-        const response = await fetch(`/api/v1/crates/${crateId}/graph`, { headers: { Accept: 'application/json' } });
+        const response = await fetch(base, { headers: { Accept: 'application/json' } });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         this.status = data.status;
@@ -191,6 +195,7 @@ export function knowledgeGraph(crateId) {
     colourByLevel() {
       if (!graph) return;
       graph.forEachNode((node, attrs) => {
+        if (dataUrl) { graph.setNodeAttribute(node, 'color', this.typeColour(attrs.entityType)); return; }
         // The node's community on this level; nodes whose community was not split further stay neutral.
         const community = (attrs.communities || []).find(id => this.communityIndex[id]?.level === this.level);
         graph.setNodeAttribute(node, 'color', community ? this.communityColour(community) : NEUTRAL);
@@ -208,6 +213,11 @@ export function knowledgeGraph(crateId) {
             .forEach((c, i) => { colourTable[c.id] = PALETTE[i % PALETTE.length]; });
       }
       return colourTable[id] || NEUTRAL;
+    },
+
+    typeColour(type) {
+      const index = this.types.findIndex(t => t.type === type);
+      return index < 0 ? NEUTRAL : PALETTE[index % PALETTE.length];
     },
 
     setLevel(value) { this.level = Number(value); this.colourByLevel(); },
@@ -255,7 +265,7 @@ export function knowledgeGraph(crateId) {
       this.selected = { kind: 'entity', data: { id, name: graph.getNodeAttribute(id, 'label'), type: graph.getNodeAttribute(id, 'entityType'), neighbours: [], chunks: [], communities: [] } };
       renderer.refresh({ skipIndexation: true });
       this.focus([...highlight]); // the entity together with its neighbours
-      await this.loadDetail(`/api/v1/crates/${crateId}/graph/entities/${id}`, 'entity');
+      await this.loadDetail(`${base}/entities/${id}`, 'entity');
     },
 
     async selectCommunity(id) {

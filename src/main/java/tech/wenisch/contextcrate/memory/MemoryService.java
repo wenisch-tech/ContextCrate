@@ -64,6 +64,8 @@ public class MemoryService {
   private final MemoryExtractionService extraction;
   private final MemoryStructureService structure;
   private final MemoryRecordFinder finder;
+  private final PredicateResolutionService predicates;
+  private final MemoryGraphService graph;
 
   /** @param clientTimestamp the client's own time of the entry, kept as metadata */
   public record StoreRequest(String content, String sessionId, String role, List<String> tags, String idempotencyKey,
@@ -149,7 +151,8 @@ public class MemoryService {
   private final AuditLogRepository audits;
   private final PipelineQueue queue;
   private final SearchIndex index;
-  private final RagSettingsService settings;
+  private final MemorySettingsService settings;
+  private final RagSettingsService retrieval;
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transaction;
   private final EmbeddingProvider embeddings;
@@ -163,15 +166,17 @@ public class MemoryService {
   public MemoryService(CrateRepository crates, CrateAccessService access, SourceRepository sources,
       IngestionJobRepository jobs, IngestionRunRepository runs, SourceItemRepository items,
       AcquisitionRecordRepository acquisitions, NormalizedDocumentRepository documents, DocumentChunkRepository chunks,
-      AuditLogRepository audits, PipelineQueue queue, SearchIndex index, RagSettingsService settings, JdbcTemplate jdbc,
+      AuditLogRepository audits, PipelineQueue queue, SearchIndex index, MemorySettingsService settings,
+      RagSettingsService retrieval, JdbcTemplate jdbc,
       PlatformTransactionManager transactionManager, List<MemoryWriteStrategy> strategies, EmbeddingProvider embeddings, MemorySummaryService summaries, TokenCounter tokens,
       EntityResolutionService entities, MemoryFactService facts, MemoryExtractionService extraction,
-      MemoryStructureService structure, MemoryRecordFinder finder,
+      MemoryStructureService structure, MemoryRecordFinder finder, PredicateResolutionService predicates,
+      MemoryGraphService graph,
       @Value("${contextcrate.memory.max-entry-characters:64000}") int maxEntryCharacters,
       @Value("${contextcrate.memory.store-wait-ms:10000}") long storeWaitMs) {
     this.crates = crates; this.access = access; this.sources = sources; this.jobs = jobs; this.runs = runs;
     this.items = items; this.acquisitions = acquisitions; this.documents = documents; this.chunks = chunks;
-    this.audits = audits; this.queue = queue; this.index = index; this.settings = settings; this.jdbc = jdbc;
+    this.audits = audits; this.queue = queue; this.index = index; this.settings = settings; this.retrieval = retrieval; this.jdbc = jdbc;
     this.embeddings = embeddings;
     this.summaries = summaries;
     this.tokens = tokens;
@@ -180,6 +185,8 @@ public class MemoryService {
     this.extraction = extraction;
     this.structure = structure;
     this.finder = finder;
+    this.predicates = predicates;
+    this.graph = graph;
     this.transaction = new TransactionTemplate(transactionManager);
     this.strategies = strategies.stream().collect(Collectors.toMap(MemoryWriteStrategy::name, Function.identity()));
     this.maxEntryCharacters = maxEntryCharacters;
@@ -197,10 +204,10 @@ public class MemoryService {
     requireMemory(crateId, CrateMember.Role.EDITOR);
     validate(request);
     long started = System.nanoTime();
-    var strategyName = settings.current(crateId).getMemoryStrategy();
+    var strategyName = settings.current(crateId).getStrategy();
     var strategy = strategies.get(strategyName);
     if (strategy == null) throw new IllegalStateException("Unknown memory strategy " + strategyName);
-    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    boolean sessionsOn = settings.current(crateId).isSessionsEnabled();
     boolean sessionCreated = false;
     // A new conversation (sessions on, no id yet) may legitimately repeat what another one said.
     String sentSession = request.sessionId() == null || request.sessionId().isBlank() ? "" : request.sessionId();
@@ -236,17 +243,18 @@ public class MemoryService {
   /** Resolves the names and records the facts of a saved entry; at most one model call for both. Fail-open. */
   private List<EntityResolutionService.Resolved> understand(UUID crateId, UUID id, Instant createdAt,
       StoreRequest record) {
-    String source = settings.current(crateId).getMemoryEntitySource();
+    String source = settings.current(crateId).getEntitySource();
     if ("off".equals(source)) return List.of();
     try {
-      boolean factsOn = facts.active(crateId);
+      boolean factsOn = facts.active(crateId), relations = factsOn && facts.relations(crateId);
       boolean namesDone = entities.done(id), factsDone = !factsOn || facts.done(id);
       List<EntityResolutionService.EntityInput> names = "server".equals(source) ? List.of() : record.entities();
       List<MemoryExtractionService.FactInput> stated = "server".equals(source) || !factsOn ? List.of() : record.facts();
       boolean namesKnown = !names.isEmpty(), factsKnown = !stated.isEmpty();
       boolean needNames = !namesKnown && !namesDone, needFacts = !factsKnown && !factsDone;
       if (!"agent".equals(source) && (needNames || needFacts)) {
-        var extracted = extraction.extract(crateId, record.content(), record.role(), structure.types(crateId), needFacts);
+        var extracted = extraction.extract(crateId, record.content(), record.role(), structure.types(crateId), needFacts,
+            relations ? predicates.common(crateId, 30) : null);
         if (extracted != null) {
           if (needNames) { names = extracted.entities(); namesKnown = true; }
           if (needFacts) { stated = extracted.facts(); factsKnown = true; }
@@ -259,13 +267,38 @@ public class MemoryService {
         for (var fact : stated)
           if (!MemoryFactService.isSelf(fact.subject()) && known.add(EntityNames.normalize(fact.subject())))
             all.add(new EntityResolutionService.EntityInput(fact.subject(), null, fact.statement()));
+      // So has every object: it is the record the subject is connected to.
+      if (!factsDone && relations)
+        for (var fact : stated)
+          if (fact.object() != null && !fact.object().isBlank() && !MemoryFactService.isSelf(fact.object())
+              && known.add(EntityNames.normalize(fact.object())))
+            all.add(new EntityResolutionService.EntityInput(fact.object(), null, fact.statement()));
       var resolved = entities.resolve(crateId, id, record.content(), all, namesKnown);
-      if (!factsDone) facts.record(crateId, id, createdAt, stated, factsKnown);
+      if (!factsDone) {
+        var learned = relations ? predicates.learn(crateId, wordings(stated, known)) : List.<String>of();
+        facts.record(crateId, id, createdAt, stated, factsKnown);
+        facts.adopt(crateId, learned);
+      }
       return resolved;
     } catch (RuntimeException e) {
       log.warn("Reading names and facts failed: crate={}, entry={}: {}", crateId, id, e.toString());
       return List.of();
     }
+  }
+
+  /** The predicates of the statements that connect two things. */
+  private static List<PredicateResolutionService.Wording> wordings(List<MemoryExtractionService.FactInput> stated,
+      java.util.Set<String> names) {
+    var wordings = new ArrayList<PredicateResolutionService.Wording>();
+    for (var fact : stated) {
+      boolean predicate = fact.predicate() != null && !fact.predicate().isBlank();
+      String wording = predicate ? fact.predicate() : fact.field();
+      if (wording == null || wording.isBlank()) continue;
+      if (predicate || fact.object() != null && !fact.object().isBlank()
+          || fact.value() != null && names.contains(EntityNames.normalize(fact.value())))
+        wordings.add(new PredicateResolutionService.Wording(wording, fact.statement()));
+    }
+    return wordings;
   }
 
   private StoreResult save(UUID crateId, UUID id, StoreRequest record) {
@@ -321,7 +354,7 @@ public class MemoryService {
     document.createdAt(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
     document.version(source.getId(), uri, 1);
     documents.saveAndFlush(document);
-    String tokenizer = settings.current(crateId).getMemoryTokenizer();
+    String tokenizer = settings.current(crateId).getTokenizer();
     jdbc.update("update normalized_document set memory_session_id = ?, memory_tokens = ?, memory_tokenizer = ? where id = ?",
         request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId(),
         tokens.cost(tokenizer, content), tokenizer, id);
@@ -405,22 +438,41 @@ public class MemoryService {
   /** Current facts and history of whoever {@code name} means; blank or "user" is the human user. */
   public List<MemoryFactService.Fact> factsAbout(UUID crateId, String name) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
+    return subjects(crateId, name).stream().flatMap(id -> facts.factsOf(crateId, id).stream()).toList();
+  }
+
+  /**
+   * What whoever {@code name} means is connected to.
+   *
+   * @param hops how many connections to follow, or null for the crate's setting
+   */
+  public List<MemoryFactService.Connection> connections(UUID crateId, String name, Integer hops) {
+    requireMemory(crateId, CrateMember.Role.VIEWER);
+    if (hops != null && (hops < 1 || hops > MemorySettings.MAX_HOP_DEPTH))
+      throw new IllegalArgumentException("hops must be between 1 and " + MemorySettings.MAX_HOP_DEPTH);
+    var configured = settings.current(crateId);
+    if (!configured.isRelationsEnabled() || !facts.active(crateId)) return List.of();
+    return graph.paths(crateId, subjects(crateId, name), hops == null ? configured.getHopDepth() : hops).stream()
+        .limit(configured.getMaxPaths()).map(p -> new MemoryFactService.Connection(p.line(), p.sources())).toList();
+  }
+
+  private List<UUID> subjects(UUID crateId, String name) {
     var subjects = facts.subjects(crateId, name);
     // An unknown name, such as "my dog", is looked up the way recall does it.
     if (subjects.isEmpty()) {
       var found = finder.find(crateId, name);
       subjects = found.named().isEmpty() ? found.possible() : found.named();
     }
-    return subjects.stream().flatMap(id -> facts.factsOf(crateId, id).stream()).toList();
+    return subjects;
   }
 
   /** The facts to show with recalled entries; in token window mode they stay within the reserved share. */
   public MemoryFactService.Knowledge factsFor(UUID crateId, List<UUID> entryIds, String query) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     var configured = settings.current(crateId);
-    boolean window = "token-budget".equals(configured.getMemoryMode());
-    return facts.knowledge(crateId, entryIds, query, window ? configured.getMemoryTokenBudget() / 10 : -1,
-        text -> tokens.count(configured.getMemoryTokenizer(), text));
+    boolean window = "token-budget".equals(configured.getMode());
+    return facts.knowledge(crateId, entryIds, query, window ? configured.getTokenBudget() / 10 : -1,
+        text -> tokens.count(configured.getTokenizer(), text));
   }
 
   /** Time-ordered browsing straight from the database, with the true total. */
@@ -452,10 +504,12 @@ public class MemoryService {
       throws IOException, InterruptedException {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     var configured = settings.current(crateId);
-    if (!"smart".equals(configured.getMemoryMode())) return recallFor(crateId, query, limit, mode, null).entries();
+    if (!"smart".equals(configured.getMode())) return recallFor(crateId, query, limit, mode, null).entries();
     if (query == null || query.isBlank()) throw new IllegalArgumentException("query is required");
-    var hits = index.search(new SearchIndex.SearchRequest(crateId, query, Math.min(limit * 3, 100), null, "chunk",
-        mode == null || mode.isBlank() ? configuredMode(crateId) : mode)).hits();
+    String search = mode == null || mode.isBlank() ? configuredMode(crateId) : mode;
+    var request = new SearchIndex.SearchRequest(crateId, query, Math.min(limit * 3, 100), null, "chunk", search);
+    if ("fusion".equals(search)) request = request.withVectorWeight(retrieval.current(crateId).getFusionVectorWeight());
+    var hits = index.search(request).hits();
     var best = new LinkedHashMap<UUID, SearchIndex.SearchHit>();
     for (var hit : hits) best.putIfAbsent(hit.documentId(), hit);
     var found = byId(new ArrayList<>(best.keySet()));
@@ -471,13 +525,13 @@ public class MemoryService {
 
   public boolean sessionsEnabled(UUID crateId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
-    return settings.current(crateId).isMemorySessionsEnabled();
+    return settings.current(crateId).isSessionsEnabled();
   }
 
   /** @return smart, last-k or full: what {@link #recall} returns for this crate */
   public String recallMode(UUID crateId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
-    return settings.current(crateId).getMemoryMode();
+    return settings.current(crateId).getMode();
   }
 
   /**
@@ -488,18 +542,18 @@ public class MemoryService {
       throws IOException, InterruptedException {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     var configured = settings.current(crateId);
-    String memoryMode = configured.getMemoryMode();
+    String memoryMode = configured.getMode();
     if ("smart".equals(memoryMode))
       return new Recalled(memoryMode, sessionId, null, null, recall(crateId, query, limit, mode));
-    boolean sessionsOn = configured.isMemorySessionsEnabled();
+    boolean sessionsOn = configured.isSessionsEnabled();
     boolean scoped = sessionsOn && sessionId != null && !sessionId.isBlank();
     return readLog(crateId, configured, sessionsOn, scoped, scoped ? sessionId : "", scoped ? sessionId : null);
   }
 
   /** Reads one scope of the log; {@code scoped} false reads the whole crate, {@code scope} is empty for entries without a session. */
-  private Recalled readLog(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured, boolean sessionsOn,
+  private Recalled readLog(UUID crateId, MemorySettings configured, boolean sessionsOn,
       boolean scoped, String scope, String resultSession) {
-    String memoryMode = configured.getMemoryMode();
+    String memoryMode = configured.getMode();
     String summary = null;
     Instant summaryUpdatedAt = null;
     var filter = MemoryScope.filter(crateId, scoped, scope);
@@ -515,7 +569,7 @@ public class MemoryService {
     }
     if ("token-budget".equals(memoryMode))
       return tokenWindow(crateId, configured, filter, resultSession, summary, summaryUpdatedAt);
-    int count = "last-k".equals(memoryMode) ? configured.getMemoryLastK() : FULL_FETCH_CAP;
+    int count = "last-k".equals(memoryMode) ? configured.getLastK() : FULL_FETCH_CAP;
     List<Object> args = new ArrayList<>(filter.args());
     args.add(count);
     List<UUID> ids = jdbc.queryForList("select id from normalized_document where " + filter.sql()
@@ -530,10 +584,10 @@ public class MemoryService {
    * The newest entries whose summed token cost fits the budget; the oldest are left out (not deleted). The summary,
    * if any, is paid for first. The newest entry is always returned, even when it alone is over the budget.
    */
-  private Recalled tokenWindow(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured,
+  private Recalled tokenWindow(UUID crateId, MemorySettings configured,
       MemoryScope.Filter filter, String sessionId, String summary, Instant summaryUpdatedAt) {
-    String tokenizer = configured.getMemoryTokenizer();
-    int configuredBudget = configured.getMemoryTokenBudget();
+    String tokenizer = configured.getTokenizer();
+    int configuredBudget = configured.getTokenBudget();
     // A tenth is kept free for the known facts that recall adds.
     int budget = configuredBudget - (facts.any(crateId) ? configuredBudget / 10 : 0);
     int summaryTokens = summary == null ? 0 : tokens.count(tokenizer, summary);
@@ -588,7 +642,7 @@ public class MemoryService {
         + " group by coalesce(memory_session_id, '') order by max(created_at) desc limit 500",
         (rs, i) -> new Row(rs.getString(1), rs.getLong(2), rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), crateId);
     var configured = settings.current(crateId);
-    boolean sessionsOn = configured.isMemorySessionsEnabled();
+    boolean sessionsOn = configured.isSessionsEnabled();
     List<SessionInfo> result = new ArrayList<>();
     for (var row : rows) {
       String scope = sessionsOn ? row.id() : "";
@@ -602,9 +656,9 @@ public class MemoryService {
     return result;
   }
 
-  private TokenWindow window(UUID crateId, tech.wenisch.contextcrate.domain.RagSettings configured, boolean sessionsOn,
+  private TokenWindow window(UUID crateId, MemorySettings configured, boolean sessionsOn,
       String sessionId) {
-    if (!"token-budget".equals(configured.getMemoryMode())) return null;
+    if (!"token-budget".equals(configured.getMode())) return null;
     return readLog(crateId, configured, sessionsOn, sessionsOn, sessionsOn ? sessionId : "", sessionId).window();
   }
 
@@ -612,15 +666,15 @@ public class MemoryService {
   public Recalled windowOf(UUID crateId, String sessionId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
     var configured = settings.current(crateId);
-    if (!"token-budget".equals(configured.getMemoryMode())) return null;
-    boolean sessionsOn = configured.isMemorySessionsEnabled();
+    if (!"token-budget".equals(configured.getMode())) return null;
+    boolean sessionsOn = configured.isSessionsEnabled();
     return readLog(crateId, configured, sessionsOn, sessionsOn, sessionsOn ? (sessionId == null ? "" : sessionId) : "", sessionId);
   }
 
   /** Stored token cost per entry; entries that have not been counted with the current tokenizer are missing. */
   public java.util.Map<UUID, Integer> tokenCosts(UUID crateId, List<UUID> ids) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
-    var tokenizer = settings.current(crateId).getMemoryTokenizer();
+    var tokenizer = settings.current(crateId).getTokenizer();
     var result = new java.util.HashMap<UUID, Integer>();
     for (UUID id : ids) {
       var rows = jdbc.queryForList("select memory_tokens, memory_tokenizer from normalized_document where id = ? and crate_id = ?", id, crateId);
@@ -633,7 +687,7 @@ public class MemoryService {
   /** The summary state of one session, or of the whole crate when sessions are off. */
   public MemorySummaryService.Snapshot summary(UUID crateId, String sessionId) {
     requireMemory(crateId, CrateMember.Role.VIEWER);
-    boolean sessionsOn = settings.current(crateId).isMemorySessionsEnabled();
+    boolean sessionsOn = settings.current(crateId).isSessionsEnabled();
     return summaries.snapshot(crateId, sessionsOn ? (sessionId == null ? "" : sessionId) : "");
   }
 
@@ -653,7 +707,7 @@ public class MemoryService {
 
   private String configuredMode(UUID crateId) {
     try (var ignored = CrateContext.use(crateId)) {
-      return embeddings.available() ? settings.current(crateId).getRetrievalMode() : "lexical";
+      return embeddings.available() ? retrieval.current(crateId).getRetrievalMode() : "lexical";
     }
   }
 

@@ -34,7 +34,9 @@
       <div th:each="f:${card.current}" x-data="{correcting:false}" class="border-b border-ink-700 pb-3">
         <div class="flex flex-wrap items-center gap-2">
           <strong th:if="${f.field != null}" th:text="|${fieldLabels.get(f.field) ?: f.field}:|"></strong>
-          <span th:text="${f.field != null ? f.value : f.statement}"></span>
+          <strong th:if="${f.predicate != null}" th:text="|${f.relation()}:|"></strong>
+          <a class="underline" th:if="${f.objectId != null}" th:href="@{/crates/{c}/memory/records/{r}(c=${crate.id},r=${f.objectId})}" th:text="${f.object()}"></a>
+          <span th:if="${f.objectId == null}" th:text="${f.relation() != null ? f.value : f.statement}"></span>
           <span class="badge-bad" th:if="${f.status == 'disputed'}">disputed</span>
           <span class="badge-good" th:if="${f.confirmed}" th:title="${f.editedBy}">confirmed</span>
           <span class="badge" th:if="${f.manual}">entered by hand</span>
@@ -58,8 +60,8 @@
         </div>
         <form th:if="${edit}" x-show="correcting" x-cloak method="post" class="mt-2 flex flex-wrap gap-2" th:action="@{${base} + '/correct'}">
           <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="factId" th:value="${f.id}"><input type="hidden" name="version" th:value="${f.version()}">
-          <input th:if="${f.field != null}" class="input max-w-xs" name="value" th:value="${f.value}" required maxlength="500" aria-label="Right value">
-          <input th:if="${f.field == null}" class="input max-w-xl" name="statement" th:value="${f.statement}" required maxlength="1000" aria-label="Right statement">
+          <input th:if="${f.relation() != null}" class="input max-w-xs" name="value" th:value="${f.value}" required maxlength="500" aria-label="Right value">
+          <input th:if="${f.relation() == null}" class="input max-w-xl" name="statement" th:value="${f.statement}" required maxlength="1000" aria-label="Right statement">
           <button class="btn-primary">Save correction</button>
           <span class="field-help">For a value that was never true. If it was true and changed, use "No longer true" and add the new one.</span>
         </form>
@@ -75,7 +77,28 @@
         <input class="input max-w-xl" name="statement" x-show="!field" :required="!field" maxlength="1000" placeholder="One self-contained sentence" aria-label="Statement">
         <button class="btn-secondary">Add fact</button>
       </form>
+      <form th:if="${edit and relationsEnabled and !others.empty}" method="post" class="flex flex-wrap gap-2" th:action="@{${base} + '/connect'}">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <input class="input max-w-xs" name="predicate" list="predicate-list" required maxlength="100" placeholder="Relation, such as works on" aria-label="Relation">
+        <datalist id="predicate-list"><option th:each="p:${predicateTargets}" th:value="${#strings.replace(p.key, '_', ' ')}"></option></datalist>
+        <select class="input max-w-xs" name="objectId" required aria-label="Connected record">
+          <option value="">Connected to…</option>
+          <option th:each="r:${others}" th:value="${r.id}" th:text="|${r.name} (${r.typeLabel})|"></option>
+        </select>
+        <button class="btn-secondary">Add relation</button>
+      </form>
       <p class="field-help">What you add, correct or confirm is never replaced without asking you. A fact you typed stays until you delete it, also when entries are forgotten.</p>
+    </div>
+  </section>
+
+  <section class="panel mb-4" th:if="${!card.incoming.empty}">
+    <div class="panel-header"><h2 class="settings-title">Connected from</h2></div>
+    <div class="panel-body space-y-2">
+      <div th:each="f:${card.incoming}" class="flex flex-wrap items-center gap-2">
+        <a class="underline" th:href="@{/crates/{c}/memory/records/{r}(c=${crate.id},r=${f.entityId})}" th:text="${f.subject}"></a>
+        <span th:text="|${f.relation()} → ${card.record.name}|"></span>
+        <span class="badge-bad" th:if="${f.status == 'disputed'}">disputed</span>
+      </div>
     </div>
   </section>
 

@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import tech.wenisch.contextcrate.answer.RagSettingsService;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -48,7 +47,7 @@ public class MemorySummaryService {
   public record Snapshot(String summary, Instant updatedAt, Instant summarizedThrough, String model, String error) {}
 
   private final JdbcTemplate jdbc;
-  private final RagSettingsService ragSettings;
+  private final MemorySettingsService memorySettings;
   private final MemorySummarySettingsService settings;
   private final SummaryModel model;
   private final Executor executor;
@@ -56,19 +55,19 @@ public class MemorySummaryService {
   private final JsonMapper mapper = JsonMapper.builder().build();
 
   @Autowired
-  public MemorySummaryService(JdbcTemplate jdbc, RagSettingsService ragSettings, MemorySummarySettingsService settings,
+  public MemorySummaryService(JdbcTemplate jdbc, MemorySettingsService memorySettings, MemorySummarySettingsService settings,
       SummaryModel model) {
-    this(jdbc, ragSettings, settings, model, Executors.newFixedThreadPool(2, runnable -> {
+    this(jdbc, memorySettings, settings, model, Executors.newFixedThreadPool(2, runnable -> {
       Thread thread = new Thread(runnable, "memory-summary");
       thread.setDaemon(true);
       return thread;
     }));
   }
 
-  MemorySummaryService(JdbcTemplate jdbc, RagSettingsService ragSettings, MemorySummarySettingsService settings,
+  MemorySummaryService(JdbcTemplate jdbc, MemorySettingsService memorySettings, MemorySummarySettingsService settings,
       SummaryModel model, Executor executor) {
     this.jdbc = jdbc;
-    this.ragSettings = ragSettings;
+    this.memorySettings = memorySettings;
     this.settings = settings;
     this.model = model;
     this.executor = executor;
@@ -76,17 +75,17 @@ public class MemorySummaryService {
 
   /** True when recall for this crate returns a summary: switched on and a mode that reads the log (not smart). */
   public boolean active(UUID crateId) {
-    return settings.current(crateId).isEnabled() && !"smart".equals(ragSettings.current(crateId).getMemoryMode());
+    return settings.current(crateId).isEnabled() && !"smart".equals(memorySettings.current(crateId).getMode());
   }
 
   /** Called after an entry was stored; starts a summary update in the background when the buffer is full. */
   public void onStored(UUID crateId, String sessionId) {
     try {
       var configured = settings.current(crateId);
-      var rag = ragSettings.current(crateId);
-      if (!configured.isEnabled() || "smart".equals(rag.getMemoryMode())) return;
-      String scope = MemoryScope.key(rag.isMemorySessionsEnabled(), sessionId);
-      if (bufferSize(crateId, rag.isMemorySessionsEnabled(), scope) < configured.getTriggerMessages()) return;
+      var memory = memorySettings.current(crateId);
+      if (!configured.isEnabled() || "smart".equals(memory.getMode())) return;
+      String scope = MemoryScope.key(memory.isSessionsEnabled(), sessionId);
+      if (bufferSize(crateId, memory.isSessionsEnabled(), scope) < configured.getTriggerMessages()) return;
       executor.execute(() -> update(crateId, scope));
     } catch (RuntimeException e) {
       log.warn("Memory summary check failed: crate={}", crateId, e);
@@ -103,7 +102,7 @@ public class MemorySummaryService {
     var lock = locks.computeIfAbsent(key, k -> new ReentrantLock());
     if (!lock.tryLock()) return false; // an update of this scope is running; it takes the newer entries next time
     try {
-      boolean sessionsOn = ragSettings.current(crateId).isMemorySessionsEnabled();
+      boolean sessionsOn = memorySettings.current(crateId).isSessionsEnabled();
       var current = snapshot(crateId, scope);
       var rows = buffer(crateId, sessionsOn, scope, current == null ? null : current.summarizedThrough());
       if (rows.isEmpty()) return false;
