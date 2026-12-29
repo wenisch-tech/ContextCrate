@@ -24,6 +24,7 @@ import tech.wenisch.contextcrate.domain.PipelineTypes.WorkStage;
 import tech.wenisch.contextcrate.queue.*;
 import tech.wenisch.contextcrate.repository.*;
 import tech.wenisch.contextcrate.storage.*;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 /**
  * Describes one image with a vision model and adds the description to the document as an
@@ -178,11 +179,15 @@ public class ImageDescriptionWorker {
             Map.of("type", "text", "text", PROMPT),
             Map.of("type", "image_url", "image_url", Map.of("url", dataUri))))));
     var request = HttpRequest.newBuilder(URI.create(e.baseUrl().replaceAll("/+$", "") + "/chat/completions"))
-        .timeout(Duration.ofSeconds(e.timeoutSeconds())).header("Content-Type", "application/json");
+        .timeout(Duration.ofSeconds(e.timeoutSeconds())).header("Content-Type", "application/json")
+        .header("User-Agent", OutboundUserAgent.VALUE);
     if (e.apiKey() != null && !e.apiKey().isBlank()) request.header("Authorization", "Bearer " + e.apiKey());
     if (e.headers() != null) for (String h : e.headers().split("\\n")) {
       int colon = h.indexOf(':');
-      if (colon > 0) request.header(h.substring(0, colon).trim(), h.substring(colon + 1).trim());
+      if (colon <= 0) continue;
+      String name = h.substring(0, colon).trim(), value = h.substring(colon + 1).trim();
+      if (name.equalsIgnoreCase("User-Agent")) request.setHeader(name, value);
+      else request.header(name, value);
     }
     var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),
         HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

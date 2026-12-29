@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.*;
 import org.springframework.stereotype.Component;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 @Component
 public class CohereCompatibleRerankingProvider implements RerankingProvider {
@@ -17,7 +18,7 @@ public class CohereCompatibleRerankingProvider implements RerankingProvider {
   @Override public int candidateLimit(){return settings.effectiveReranking().candidateLimit();}
   @Override public List<Float> rerank(String query,List<String> documents)throws Exception{
     var c=settings.effectiveReranking(); if(!available())throw new IllegalStateException("Cohere-compatible reranking endpoint and model must be configured");
-    var request=HttpRequest.newBuilder(URI.create(c.cohereBaseUrl().replaceAll("/+$","")+"/v2/rerank")).timeout(Duration.ofSeconds(c.cohereTimeoutSeconds())).header("Content-Type","application/json");
+    var request=HttpRequest.newBuilder(URI.create(c.cohereBaseUrl().replaceAll("/+$","")+"/v2/rerank")).timeout(Duration.ofSeconds(c.cohereTimeoutSeconds())).header("Content-Type","application/json").header("User-Agent",OutboundUserAgent.VALUE);
     if(c.cohereApiKey()!=null&&!c.cohereApiKey().isBlank())request.header("Authorization","Bearer "+c.cohereApiKey());
     List<String> limited=documents.stream().map(value->limit(value,c.cohereMaxInputCharacters())).toList();
     String body=mapper.writeValueAsString(Map.of("model",c.cohereModel(),"query",query,"documents",limited,"top_n",limited.size()));

@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 @Component
 public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider {
@@ -164,9 +165,9 @@ public class OpenAiCompatibleAnswerProvider implements AnswerGenerationProvider 
   }
   private static HttpRequest.Builder request(RuntimeProviderSettings.Answering c) {
     var request=HttpRequest.newBuilder(URI.create(c.baseUrl().replaceAll("/+$","")+"/chat/completions"))
-        .timeout(Duration.ofSeconds(c.timeoutSeconds())).header("Content-Type","application/json");
+        .timeout(Duration.ofSeconds(c.timeoutSeconds())).header("Content-Type","application/json").header("User-Agent",OutboundUserAgent.VALUE);
     if(c.apiKey()!=null&&!c.apiKey().isBlank())request.header("Authorization","Bearer "+c.apiKey());
-    if(c.headers()!=null)for(String h:c.headers().split("\\n")){int colon=h.indexOf(':');if(colon>0)request.header(h.substring(0,colon).trim(),h.substring(colon+1).trim());}
+    if(c.headers()!=null)for(String h:c.headers().split("\\n")){int colon=h.indexOf(':');if(colon<=0)continue;String name=h.substring(0,colon).trim(),value=h.substring(colon+1).trim();if(name.equalsIgnoreCase("User-Agent"))request.setHeader(name,value);else request.header(name,value);}
     return request;
   }
 }

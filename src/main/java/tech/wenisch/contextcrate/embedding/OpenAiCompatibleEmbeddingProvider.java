@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.*;
 import org.springframework.stereotype.Component;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 @Component
 public class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvider {
@@ -37,7 +38,7 @@ public class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvider {
     if (!available()) throw new IllegalStateException("OpenAI-compatible embedding endpoint and model must be configured");
     String url = config.openaiBaseUrl().replaceAll("/+$", "") + "/embeddings";
     var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
-        .header("Content-Type", "application/json");
+        .header("Content-Type", "application/json").header("User-Agent", OutboundUserAgent.VALUE);
     if (config.openaiApiKey() != null && !config.openaiApiKey().isBlank()) request.header("Authorization", "Bearer " + config.openaiApiKey());
     List<String> inputs = texts.stream().map(text -> limit(text, config.effectiveOpenaiMaxInputCharacters())).toList();
     String payload = mapper.writeValueAsString(Map.of("model", config.openaiModel(), "input", inputs, "encoding_format", "float"));

@@ -22,6 +22,7 @@ class OpenAiCompatibleAnswerProviderTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private HttpServer server;
   private final List<String> bodies = new ArrayList<>();
+  private final List<List<String>> userAgents = new ArrayList<>();
   private OpenAiCompatibleAnswerProvider provider;
   private final byte[] png = {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3};
 
@@ -30,6 +31,7 @@ class OpenAiCompatibleAnswerProviderTest {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/v1/chat/completions", exchange -> {
       bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      userAgents.add(exchange.getRequestHeaders().get("User-Agent"));
       boolean stream = bodies.getLast().contains("\"stream\":true");
       byte[] reply = (stream ? "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\ndata: [DONE]\n\n"
           : "{\"choices\":[{\"message\":{\"content\":\"Hello\"}}]}").getBytes(StandardCharsets.UTF_8);
@@ -88,6 +90,24 @@ class OpenAiCompatibleAnswerProviderTest {
     assertThat(MAPPER.readTree(bodies.getFirst()).path("stream").asBoolean()).isTrue();
     assertThat(content.path(1).path("image_url").path("url").asText()).startsWith("data:image/jpeg;base64,");
     assertThat(content).hasSize(2); // no caption without a citation
+  }
+
+  @Test
+  void requestsNameContextCrateAsUserAgent() throws Exception {
+    provider.complete(List.of(new Message("user", "Question?")));
+
+    assertThat(userAgents).containsExactly(List.of("ContextCrate"));
+  }
+
+  @Test
+  void aConfiguredUserAgentHeaderReplacesTheDefault() throws Exception {
+    var settings = mock(RuntimeProviderSettings.class);
+    when(settings.effectiveAnswer()).thenReturn(new RuntimeProviderSettings.Answering(true,
+        "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "model", null, "user-agent: custom/1.0", 30, 0.2, 100));
+
+    new OpenAiCompatibleAnswerProvider(settings, MAPPER).complete(List.of(new Message("user", "Question?")));
+
+    assertThat(userAgents).containsExactly(List.of("custom/1.0"));
   }
 
   @Test

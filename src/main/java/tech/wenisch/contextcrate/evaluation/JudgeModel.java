@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 /**
  * OpenAI-compatible chat client for the judge model. The judge is configured per crate and
@@ -47,7 +48,8 @@ public class JudgeModel implements JudgeClient {
     String outcome = "ok";
     try {
       var request = HttpRequest.newBuilder(URI.create(config.baseUrl().replaceAll("/+$", "") + "/chat/completions"))
-          .timeout(Duration.ofSeconds(config.timeoutSeconds())).header("Content-Type", "application/json");
+          .timeout(Duration.ofSeconds(config.timeoutSeconds())).header("Content-Type", "application/json")
+          .header("User-Agent", OutboundUserAgent.VALUE);
       if (config.apiKey() != null && !config.apiKey().isBlank()) request.header("Authorization", "Bearer " + config.apiKey());
       var body = Map.of("model", config.model(), "stream", false, "temperature", 0, "max_tokens", MAX_OUTPUT_TOKENS,
           "messages", List.of(Map.of("role", "system", "content", system), Map.of("role", "user", "content", user)));

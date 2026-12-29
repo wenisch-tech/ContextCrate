@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.stereotype.Service;
+import tech.wenisch.contextcrate.util.OutboundUserAgent;
 
 /**
  * Asks a model endpoint which models it offers, so that configuration forms can suggest them. Error
@@ -34,7 +35,8 @@ public class ModelCatalogService {
 
   /** @throws IllegalArgumentException with a message the user can act on */
   public List<String> list(Protocol protocol, String baseUrl, String apiKey) {
-    var request = HttpRequest.newBuilder(uri(protocol, baseUrl)).timeout(TIMEOUT).header("Accept", "application/json");
+    var request = HttpRequest.newBuilder(uri(protocol, baseUrl)).timeout(TIMEOUT).header("Accept", "application/json")
+        .header("User-Agent", OutboundUserAgent.VALUE);
     if (apiKey != null && !apiKey.isBlank()) {
       try {
         request.header("Authorization", "Bearer " + apiKey.strip());
