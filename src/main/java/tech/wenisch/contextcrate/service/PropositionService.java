@@ -25,6 +25,9 @@ public class PropositionService {
   /** Only the final write is transactional: the model calls take long and must not hold a database connection. */
   private <T> T atomically(java.util.function.Supplier<T> work){return tx==null?work.get():tx.execute(status->work.get());}
 
+  private IndexingLimiter limiter=IndexingLimiter.unlimited();
+  @org.springframework.beans.factory.annotation.Autowired(required=false) public void setLimiter(IndexingLimiter limiter){this.limiter=limiter;}
+
   public Outcome evaluate(DocumentChunk chunk){
     try(var ignored=CrateContext.use(chunk.getCrateId())){
       var answer=providers.effectiveAnswer();String fingerprint=fingerprint(chunk,answer);
@@ -55,7 +58,7 @@ public class PropositionService {
     String system="""
         Create only valid, atomic propositions from the supplied source. Every proposition must: (1) describe one fact, (2) stand alone without other context, (3) replace pronouns and ambiguous references with full names, (4) retain all relevant dates, data, names, and qualifications, and (5) contain a clear subject, verb, and object. Do not add facts. Return JSON only using {\"propositions\":[\"...\"]}.
         """;
-    String response=llm.complete(List.of(new AnswerGenerationProvider.Message("system",system),new AnswerGenerationProvider.Message("user","<source>\n"+source+"\n</source>")),0);
+    String response=limiter.call(CrateContext.current(),()->llm.complete(List.of(new AnswerGenerationProvider.Message("system",system),new AnswerGenerationProvider.Message("user","<source>\n"+source+"\n</source>")),0));
     JsonNode root=parse(response),array=root.path("propositions");if(!array.isArray())throw new IllegalArgumentException("Proposition response must contain a propositions array");
     List<String> out=new ArrayList<>();for(JsonNode item:array){if(!item.isTextual()||item.asText().isBlank())throw new IllegalArgumentException("Every proposition must be a non-empty string");out.add(item.asText().trim());}return out;
   }
@@ -64,7 +67,7 @@ public class PropositionService {
         Independently rate every proposition against the source on four integer scales from 1 to 10: fidelity (accurately returns the original statement), context (understandable without further context), completeness (includes all stated data, names, and qualifications), and focus (focused and free of unnecessary words). Return JSON only using {\"ratings\":[{\"ordinal\":0,\"fidelity\":1,\"context\":1,\"completeness\":1,\"focus\":1}]} with exactly one item per proposition.
         """;
     StringBuilder input=new StringBuilder("<source>\n").append(source).append("\n</source>\n<propositions>\n");for(int i=0;i<values.size();i++)input.append(i).append(": ").append(values.get(i)).append('\n');input.append("</propositions>");
-    JsonNode array=parse(llm.complete(List.of(new AnswerGenerationProvider.Message("system",system),new AnswerGenerationProvider.Message("user",input.toString())),0)).path("ratings");if(!array.isArray())throw new IllegalArgumentException("Rating response must contain a ratings array");
+    JsonNode array=parse(limiter.call(CrateContext.current(),()->llm.complete(List.of(new AnswerGenerationProvider.Message("system",system),new AnswerGenerationProvider.Message("user",input.toString())),0))).path("ratings");if(!array.isArray())throw new IllegalArgumentException("Rating response must contain a ratings array");
     List<Rating> out=new ArrayList<>();for(JsonNode n:array)out.add(new Rating(n.path("ordinal").asInt(-1),requiredScore(n,"fidelity"),requiredScore(n,"context"),requiredScore(n,"completeness"),requiredScore(n,"focus")));out.sort(Comparator.comparingInt(Rating::ordinal));return out;
   }
   private static int requiredScore(JsonNode node,String name){JsonNode value=node.path(name);if(!value.isIntegralNumber()||value.asInt()<1||value.asInt()>10)throw new IllegalArgumentException(name+" score must be an integer from 1 to 10");return value.asInt();}

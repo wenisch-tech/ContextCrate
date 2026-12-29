@@ -65,6 +65,11 @@ public class ImageDescriptionWorker {
     this.providers = providers; this.mapper = mapper;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setMetrics(tech.wenisch.contextcrate.metrics.CrateMetrics metrics) { this.cm = metrics; }
 
@@ -97,7 +102,7 @@ public class ImageDescriptionWorker {
         model = known.get().getModel();
       } else {
         var endpoint = endpoint(settings);
-        description = ask(endpoint, bytes, ImageBytes.mimeOf(bytes));
+        description = ask(image.getCrateId(), endpoint, bytes, ImageBytes.mimeOf(bytes));
         model = endpoint.model();
       }
       image.stored(keep(image, bytes, hash), hash);
@@ -172,7 +177,7 @@ public class ImageDescriptionWorker {
     return new Endpoint(a.baseUrl(), a.model(), a.apiKey(), Math.max(60, a.timeoutSeconds()), a.headers());
   }
 
-  private String ask(Endpoint e, byte[] bytes, String mime) throws Exception {
+  private String ask(UUID crateId, Endpoint e, byte[] bytes, String mime) throws Exception {
     String dataUri = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
     Map<String, Object> body = Map.of("model", e.model(), "temperature", 0, "max_tokens", 600, "stream", false,
         "messages", List.of(Map.of("role", "user", "content", List.of(
@@ -189,8 +194,8 @@ public class ImageDescriptionWorker {
       if (name.equalsIgnoreCase("User-Agent")) request.setHeader(name, value);
       else request.header(name, value);
     }
-    var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build(),
-        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    var post = request.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
+    var response = limiter.call(crateId, () -> client.send(post, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)));
     if (response.statusCode() / 100 != 2)
       throw new IllegalStateException("Vision model returned HTTP " + response.statusCode());
     var content = mapper.readTree(response.body()).path("choices").path(0).path("message").path("content");

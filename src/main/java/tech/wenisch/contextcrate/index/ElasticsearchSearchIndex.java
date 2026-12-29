@@ -15,6 +15,7 @@ import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
 import tech.wenisch.contextcrate.reranking.RerankingProvider;
 import tech.wenisch.contextcrate.repository.CrateRepository;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * Search index on Elasticsearch 8 or 9 (REST API, no client library).
@@ -28,7 +29,7 @@ import tech.wenisch.contextcrate.repository.CrateRepository;
 @Component
 @ConditionalOnProperty(name = "contextcrate.index.backend", havingValue = "elasticsearch")
 public class ElasticsearchSearchIndex implements SearchIndex {
-  static final int BULK_BATCH = 100, EMBED_BATCH = 32;
+  static final int BULK_BATCH = 100;
 
   private final ObjectMapper mapper;
   private final RestIndexClient http;
@@ -50,6 +51,11 @@ public class ElasticsearchSearchIndex implements SearchIndex {
     this.retrieval = properties.retrieval();
     this.crates = crates;
   }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -144,7 +150,7 @@ public class ElasticsearchSearchIndex implements SearchIndex {
       List<Entry> entries = new ArrayList<>();
       entries.add(new Entry(document.getId().toString(), "document", null, document.getBody(), false));
       for (ChunkRetrievalRecord c : chunks) entries.add(new Entry(c.recordId().toString(), c.isSummary() ? SUMMARY : "chunk", c, c.retrievalText(), c.isQuestion()));
-      List<float[]> vectors = embed(entries);
+      List<float[]> vectors = embed(crateId, entries);
       deleteDocument(name, document.getId());
       for (int from = 0; from < entries.size(); from += BULK_BATCH) {
         StringBuilder bulk = new StringBuilder();
@@ -169,21 +175,11 @@ public class ElasticsearchSearchIndex implements SearchIndex {
     throw new IOException("Elasticsearch bulk indexing failed");
   }
 
-  private List<float[]> embed(List<Entry> entries) throws IOException {
+  private List<float[]> embed(UUID crateId, List<Entry> entries) throws IOException {
     if (!embeddings.available()) return null;
     try {
-      float[][] out = new float[entries.size()][];
-      for (boolean questions : new boolean[] {false, true}) {
-        List<Integer> slots = new ArrayList<>();
-        for (int i = 0; i < entries.size(); i++) if (entries.get(i).question() == questions) slots.add(i);
-        for (int from = 0; from < slots.size(); from += EMBED_BATCH) {
-          List<Integer> part = slots.subList(from, Math.min(slots.size(), from + EMBED_BATCH));
-          List<String> texts = part.stream().map(i -> entries.get(i).text()).toList();
-          List<float[]> vectors = questions ? embeddings.embedQueries(texts) : embeddings.embedDocuments(texts);
-          for (int i = 0; i < part.size(); i++) out[part.get(i)] = vectors.get(i);
-        }
-      }
-      return Arrays.asList(out);
+      return limiter.embed(embeddings, crateId,
+          entries.stream().map(e -> new IndexingLimiter.Text(e.text(), e.question())).toList());
     } catch (Exception e) {
       throw new IOException("Could not create document embeddings: " + e.getMessage(), e);
     }

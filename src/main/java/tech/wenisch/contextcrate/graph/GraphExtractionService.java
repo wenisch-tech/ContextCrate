@@ -17,6 +17,7 @@ import tech.wenisch.contextcrate.domain.DocumentChunk;
 import tech.wenisch.contextcrate.graph.GraphModel.Mention;
 import tech.wenisch.contextcrate.graph.GraphModel.RelationMention;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * Graph RAG, indexing side: the answer model reads every chunk and returns the entities in it (name, type, short
@@ -45,6 +46,11 @@ public class GraphExtractionService {
 
   @Autowired(required = false)
   public void setRagSettings(tech.wenisch.contextcrate.answer.RagSettingsService ragSettings) { this.ragSettings = ragSettings; }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -80,14 +86,17 @@ public class GraphExtractionService {
       String fingerprint = fingerprint(chunk, answer.baseUrl(), answer.model());
       if (store.extractionFingerprint(chunk.getId()).filter(fingerprint::equals).isPresent()) { outcome(crateId, "cached"); return; }
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
-      long started = System.nanoTime(); String result = "ok"; String reply;
-      try {
-        String text = chunk.getContent().length() > MAX_INPUT ? chunk.getContent().substring(0, MAX_INPUT) : chunk.getContent();
-        reply = llm.complete(List.of(new AnswerGenerationProvider.Message("system", PROMPT),
-            new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + text + "\n</passage>")), 0,
-            ragSettings == null ? DEFAULT_MAX_OUTPUT_TOKENS : ragSettings.current(crateId).getGraphExtractionMaxTokens());
-      } catch (Exception e) { result = "error"; throw e; }
-      finally { metrics.count("llm.requests", crateId, "purpose", "graph_extract", "outcome", result); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "graph_extract"); }
+      String reply;
+      try (var permit = limiter.acquire(crateId)) {
+        long started = System.nanoTime(); String result = "ok";
+        try {
+          String text = chunk.getContent().length() > MAX_INPUT ? chunk.getContent().substring(0, MAX_INPUT) : chunk.getContent();
+          reply = llm.complete(List.of(new AnswerGenerationProvider.Message("system", PROMPT),
+              new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + text + "\n</passage>")), 0,
+              ragSettings == null ? DEFAULT_MAX_OUTPUT_TOKENS : ragSettings.current(crateId).getGraphExtractionMaxTokens());
+        } catch (Exception e) { result = "error"; throw e; }
+        finally { metrics.count("llm.requests", crateId, "purpose", "graph_extract", "outcome", result); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "graph_extract"); }
+      }
       var extraction = parse(reply, chunk.getId(), chunk.getDocumentId());
       store.saveExtraction(crateId, chunk.getId(), chunk.getDocumentId(), fingerprint, answer.model(), extraction.entities(), extraction.relations());
       outcome(crateId, "generated");

@@ -20,6 +20,7 @@ import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
 import tech.wenisch.contextcrate.reranking.RerankingProvider;
 import tech.wenisch.contextcrate.reranking.DisabledRerankingProvider;
 import tech.wenisch.contextcrate.repository.CrateRepository;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 @Component
 @ConditionalOnProperty(name = "contextcrate.index.backend", havingValue = "lucene", matchIfMissing = true)
@@ -37,6 +38,8 @@ public class LuceneSearchIndex implements SearchIndex {
     root = properties.index().path().toAbsolutePath().normalize(); this.embeddings=embeddings;this.reranking=reranking;this.crates=crates; retrieval=properties.retrieval();
   }
   /** Compatibility constructor for direct callers that predate reranking. */
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+  @org.springframework.beans.factory.annotation.Autowired(required=false) public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
   public LuceneSearchIndex(ContextCrateProperties properties, EmbeddingProvider embeddings,CrateRepository crates) {
     this(properties,embeddings,new DisabledRerankingProvider(),crates);
   }
@@ -59,10 +62,10 @@ public class LuceneSearchIndex implements SearchIndex {
         new IndexWriterConfig(analyzer).setOpenMode(IndexWriterConfig.OpenMode.CREATE_OR_APPEND));
     writers.put(key(crateId,generation), created); return created;
   }
-  @Override public synchronized void upsert(NormalizedDocument source, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException {
+  @Override public void upsert(NormalizedDocument source, List<ChunkRetrievalRecord> chunks) throws IOException, InterruptedException {
     upsertGeneration(source.getCrateId(),generation(source.getCrateId()),source,chunks);
   }
-  @Override public synchronized void upsertGeneration(UUID crateId,int generation,NormalizedDocument source,List<ChunkRetrievalRecord> chunks)throws IOException,InterruptedException{
+  @Override public void upsertGeneration(UUID crateId,int generation,NormalizedDocument source,List<ChunkRetrievalRecord> chunks)throws IOException,InterruptedException{
     if (!crateId.equals(source.getCrateId()))
       throw new IllegalArgumentException("Index input crosses crate boundary");
     try(var ignored=tech.wenisch.contextcrate.config.CrateContext.use(crateId)){
@@ -70,18 +73,33 @@ public class LuceneSearchIndex implements SearchIndex {
     }
   }
   private void upsertScoped(UUID crateId,int generation,NormalizedDocument source,List<ChunkRetrievalRecord> chunks)throws IOException,InterruptedException{
-    IndexWriter writer=writer(crateId,generation); List<org.apache.lucene.document.Document> docs=new ArrayList<>();
+    List<float[]> vectors;
+    // Not under the writer lock: embedding takes long and can wait for the crate's request limit.
     try {
-      docs.add(document(source, embedding(source.getBody())));
-      for(var c:chunks) docs.add(chunk(source,c,c.isQuestion()?queryEmbedding(c.retrievalText()):embedding(c.retrievalText())));
+      vectors = embed(crateId, source, chunks);
     } catch(Exception e) {
       throw new IOException("Could not create document embeddings: " + errorDetail(e), e);
     }
-    writer.deleteDocuments(new Term("parent_id",source.getId().toString())); writer.addDocuments(docs); writer.commit();
+    List<org.apache.lucene.document.Document> docs=new ArrayList<>();
+    docs.add(document(source, vectors==null?null:vectors.getFirst()));
+    for(int i=0;i<chunks.size();i++) docs.add(chunk(source,chunks.get(i),vectors==null?null:vectors.get(i+1)));
+    write(crateId,generation,source.getId(),docs);
   }
-  /** A generated question is compared with user questions, so it is embedded like one (same prefix as the query). */
-  private float[] queryEmbedding(String text) throws Exception { return embeddings.available() ? embeddings.embedQuery(text) : null; }
-  private float[] embedding(String text) throws Exception { return embeddings.available() ? embeddings.embedDocuments(List.of(text)).getFirst() : null; }
+  private synchronized void write(UUID crateId,int generation,UUID documentId,List<org.apache.lucene.document.Document> docs)throws IOException{
+    // A purge may have started while the vectors were computed; writing now would recreate the deleted index.
+    var status=crates.findById(crateId).map(tech.wenisch.contextcrate.domain.Crate::getStatus).orElse(null);
+    if(status==null||status==tech.wenisch.contextcrate.domain.Crate.Status.PURGING||status==tech.wenisch.contextcrate.domain.Crate.Status.PURGE_FAILED)return;
+    IndexWriter writer=writer(crateId,generation);
+    writer.deleteDocuments(new Term("parent_id",documentId.toString())); writer.addDocuments(docs); writer.commit();
+  }
+  /** Vectors of the document followed by those of its chunks, or {@code null} without embeddings. */
+  private List<float[]> embed(UUID crateId,NormalizedDocument source,List<ChunkRetrievalRecord> chunks) throws Exception {
+    if (!embeddings.available()) return null;
+    List<IndexingLimiter.Text> texts = new ArrayList<>();
+    texts.add(new IndexingLimiter.Text(source.getBody(), false));
+    for (var c : chunks) texts.add(new IndexingLimiter.Text(c.retrievalText(), c.isQuestion()));
+    return limiter.embed(embeddings, crateId, texts);
+  }
   private static String errorDetail(Exception error) {
     StringBuilder detail = new StringBuilder();
     for (Throwable cause = error; cause != null; cause = cause.getCause()) {

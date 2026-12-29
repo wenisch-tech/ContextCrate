@@ -20,6 +20,7 @@ import tech.wenisch.contextcrate.metrics.CrateMetrics;
 import tech.wenisch.contextcrate.reranking.RerankingProvider;
 import tech.wenisch.contextcrate.repository.CrateBackendSettingsRepository;
 import tech.wenisch.contextcrate.repository.CrateRepository;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * The search index the rest of the application uses. Every operation names its crate, so a crate with a dedicated
@@ -57,6 +58,11 @@ public class RoutingSearchIndex implements SearchIndex, DisposableBean {
     this.metrics = metrics;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   /** Forgets the cached backend of a crate (its settings changed or the crate was removed). */
   public void invalidate(UUID crateId) {
     var removed = cache.remove(crateId);
@@ -93,10 +99,10 @@ public class RoutingSearchIndex implements SearchIndex, DisposableBean {
     var p = properties.withIndex(index);
     CrateMetrics m = metrics.getIfAvailable();
     switch (c.backend()) {
-      case "opensearch" -> { var i = new OpenSearchSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); return i; }
-      case "elasticsearch" -> { var i = new ElasticsearchSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); return i; }
-      case "qdrant" -> { var i = new QdrantSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); return i; }
-      case "pgvector" -> { var i = new PgVectorSearchIndex(p, environment, embeddings, reranking, crates); if (m != null) i.setMetrics(m); return i; }
+      case "opensearch" -> { var i = new OpenSearchSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); i.setLimiter(limiter); return i; }
+      case "elasticsearch" -> { var i = new ElasticsearchSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); i.setLimiter(limiter); return i; }
+      case "qdrant" -> { var i = new QdrantSearchIndex(p, mapper, embeddings, reranking, crates); if (m != null) i.setMetrics(m); i.setLimiter(limiter); return i; }
+      case "pgvector" -> { var i = new PgVectorSearchIndex(p, environment, embeddings, reranking, crates); if (m != null) i.setMetrics(m); i.setLimiter(limiter); return i; }
       default -> throw new IllegalArgumentException("Unsupported search backend '" + c.backend() + "'. Choose opensearch, elasticsearch, qdrant or pgvector.");
     }
   }

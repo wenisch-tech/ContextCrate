@@ -15,6 +15,7 @@ import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
 import tech.wenisch.contextcrate.reranking.RerankingProvider;
 import tech.wenisch.contextcrate.repository.CrateRepository;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * Search index on a Qdrant server (REST API, Query API, Qdrant 1.10 or newer).
@@ -29,7 +30,7 @@ import tech.wenisch.contextcrate.repository.CrateRepository;
 @ConditionalOnProperty(name = "contextcrate.index.backend", havingValue = "qdrant")
 public class QdrantSearchIndex implements SearchIndex {
   static final String DENSE = "dense", SPARSE = "text";
-  static final int UPSERT_BATCH = 64, EMBED_BATCH = 32, MAX_DOCUMENT_TEXT = 200_000;
+  static final int UPSERT_BATCH = 64, MAX_DOCUMENT_TEXT = 200_000;
 
   private final ObjectMapper mapper;
   private final RestIndexClient http;
@@ -51,6 +52,11 @@ public class QdrantSearchIndex implements SearchIndex {
     this.retrieval = properties.retrieval();
     this.crates = crates;
   }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -135,7 +141,7 @@ public class QdrantSearchIndex implements SearchIndex {
       points.add(new Point(document.getId().toString(), "document", document, null, cap(body), body, false));
       for (ChunkRetrievalRecord c : chunks)
         points.add(new Point(c.recordId().toString(), c.isSummary() ? SUMMARY : "chunk", document, c, c.retrievalText(), c.sourceContent(), c.isQuestion()));
-      List<float[]> vectors = embed(points);
+      List<float[]> vectors = embed(crateId, points);
       deletePoints(name, document.getId());
       for (int from = 0; from < points.size(); from += UPSERT_BATCH) {
         List<Map<String, Object>> batch = new ArrayList<>();
@@ -148,26 +154,13 @@ public class QdrantSearchIndex implements SearchIndex {
   private record Point(String id, String kind, NormalizedDocument document, ChunkRetrievalRecord record, String text, String source, boolean question) {}
 
   /** Dense vectors for all points (generated questions are embedded like queries), or {@code null} without embeddings. */
-  private List<float[]> embed(List<Point> points) throws IOException {
+  private List<float[]> embed(UUID crateId, List<Point> points) throws IOException {
     if (!embeddings.available()) return null;
     try {
-      float[][] out = new float[points.size()][];
-      embedGroup(points, out, false);
-      embedGroup(points, out, true);
-      return Arrays.asList(out);
+      return limiter.embed(embeddings, crateId,
+          points.stream().map(p -> new IndexingLimiter.Text(p.text(), p.question())).toList());
     } catch (Exception e) {
       throw new IOException("Could not create document embeddings: " + detail(e), e);
-    }
-  }
-
-  private void embedGroup(List<Point> points, float[][] out, boolean questions) throws Exception {
-    List<Integer> slots = new ArrayList<>();
-    for (int i = 0; i < points.size(); i++) if (points.get(i).question() == questions) slots.add(i);
-    for (int from = 0; from < slots.size(); from += EMBED_BATCH) {
-      List<Integer> part = slots.subList(from, Math.min(slots.size(), from + EMBED_BATCH));
-      List<String> texts = part.stream().map(i -> points.get(i).text()).toList();
-      List<float[]> vectors = questions ? embeddings.embedQueries(texts) : embeddings.embedDocuments(texts);
-      for (int i = 0; i < part.size(); i++) out[part.get(i)] = vectors.get(i);
     }
   }
 

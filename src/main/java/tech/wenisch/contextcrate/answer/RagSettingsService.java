@@ -95,6 +95,11 @@ public class RagSettingsService {
     if(tokens<MIN_OUTPUT_TOKENS||tokens>MAX_OUTPUT_TOKENS)throw new IllegalArgumentException("graph extraction output tokens must be between "+MIN_OUTPUT_TOKENS+" and "+MAX_OUTPUT_TOKENS);
     var value=current(crateId);value.updateGraphExtractionMaxTokens(tokens);return settings.save(value);
   }
+  public static final int DEFAULT_INDEXING_PARALLEL_REQUESTS=4,MAX_INDEXING_PARALLEL_REQUESTS=64;
+  @Transactional public RagSettings updateIndexingMaxParallelRequests(java.util.UUID crateId,int requests){
+    if(requests<1||requests>MAX_INDEXING_PARALLEL_REQUESTS)throw new IllegalArgumentException("parallel indexing requests must be between 1 and "+MAX_INDEXING_PARALLEL_REQUESTS);
+    var value=current(crateId);value.updateIndexingMaxParallelRequests(requests);return settings.save(value);
+  }
   @Transactional public RagSettings updateAdaptiveRetrieval(java.util.UUID crateId,boolean enabled){var value=current(crateId);value.updateAdaptiveRetrieval(enabled);return settings.save(value);}
   @Transactional public RagSettings updateMemory(java.util.UUID crateId,String mode,int lastK){var value=current(crateId);value.updateMemory(mode,lastK);return settings.save(value);}
   @Transactional public RagSettings updateMemoryTokens(java.util.UUID crateId,int budget,String tokenizer){var value=current(crateId);value.updateMemoryTokens(budget,tokenizer);return settings.save(value);}

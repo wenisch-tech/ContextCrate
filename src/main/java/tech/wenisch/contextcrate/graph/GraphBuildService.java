@@ -16,6 +16,7 @@ import tech.wenisch.contextcrate.config.CrateContext;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
 import tech.wenisch.contextcrate.graph.GraphModel.*;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * Builds the knowledge graph of a crate from the stored per-chunk extractions, after indexing.
@@ -52,6 +53,11 @@ public class GraphBuildService {
   public GraphBuildService(GraphStore store, AnswerGenerationProvider llm, RuntimeProviderSettings providers) {
     this.store = store; this.llm = llm; this.providers = providers;
   }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -233,10 +239,13 @@ public class GraphBuildService {
   private Summary summarizeOne(UUID crateId, LeidenCommunityDetector.Cluster cluster, List<Entity> entities, String input, String fingerprint) {
     try (var ignored = CrateContext.use(crateId)) {
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
-      long started = System.nanoTime(); String outcome = "ok"; String reply;
-      try { reply = llm.complete(List.of(new AnswerGenerationProvider.Message("system", SUMMARY_PROMPT), new AnswerGenerationProvider.Message("user", input)), 0); }
-      catch (Exception e) { outcome = "error"; throw e; }
-      finally { metrics.count("llm.requests", crateId, "purpose", "graph_summary", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "graph_summary"); }
+      String reply;
+      try (var permit = limiter.acquire(crateId)) {
+        long started = System.nanoTime(); String outcome = "ok";
+        try { reply = llm.complete(List.of(new AnswerGenerationProvider.Message("system", SUMMARY_PROMPT), new AnswerGenerationProvider.Message("user", input)), 0); }
+        catch (Exception e) { outcome = "error"; throw e; }
+        finally { metrics.count("llm.requests", crateId, "purpose", "graph_summary", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "graph_summary"); }
+      }
       int from = reply.indexOf('{'), to = reply.lastIndexOf('}');
       if (from < 0 || to <= from) throw new IllegalArgumentException("Community summary is not JSON");
       JsonNode node = mapper.readTree(reply.substring(from, to + 1));

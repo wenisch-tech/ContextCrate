@@ -77,6 +77,18 @@ lets each crate automatically recover from generic context-limit errors. The cra
 can override it. See [Embeddings](embeddings.md) for local cache/offline model configuration,
 OpenAI-compatible endpoints, and retrieval-mode settings.
 
+## Indexing request limit
+
+Each crate limits how many model requests its indexing runs at the same time: **Settings → Indexing → Parallel model
+requests** (`indexingMaxParallelRequests` in the RAG settings API), 1 to 64, default 4. The limit covers embeddings
+(including semantic chunking), image descriptions and the answer-model calls made while indexing: context headers,
+propositions, section summaries, captions, generated questions, graph extraction and community summaries. Answering and
+searches are never held back.
+
+The limit applies to each application instance, so several indexer replicas together send up to that many times the
+limit. Chunks are embedded in batches of up to 32 per request. A low limit keeps pipeline workers waiting, which can
+also slow the ingestion of other crates.
+
 ## Answer generation
 
 Answer generation is disabled by default. Set `CONTEXTCRATE_ANSWERING_ENABLED=true` and configure `CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_BASE_URL`, `CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_MODEL`, and a secret-backed `CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_API_KEY`. See [RAG answer generation](answers.md) for limits, SSE behavior, and safety controls.

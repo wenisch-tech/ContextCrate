@@ -45,6 +45,11 @@ public class DocumentParser {
   private tech.wenisch.contextcrate.embedding.EmbeddingProvider embeddings;
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setEmbeddings(tech.wenisch.contextcrate.embedding.EmbeddingProvider embeddings) { this.embeddings = embeddings; }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setMetrics(tech.wenisch.contextcrate.metrics.CrateMetrics metrics) { this.cm = metrics; }
 
@@ -336,7 +341,8 @@ public class DocumentParser {
     long started = System.nanoTime();
     SemanticChunker.Result result;
     try (var ignored = tech.wenisch.contextcrate.config.CrateContext.use(run.getCrateId())) {
-      result = SemanticChunker.pack(blocks, options, semantic, embeddings::embedDocuments);
+      result = SemanticChunker.pack(blocks, options, semantic,
+          texts -> limiter.call(run.getCrateId(), () -> embeddings.embedDocuments(texts)));
     } finally {
       cm.time("ingestion.semantic.duration", run.getCrateId(), System.nanoTime() - started);
     }

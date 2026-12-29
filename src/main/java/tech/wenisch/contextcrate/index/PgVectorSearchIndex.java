@@ -25,6 +25,7 @@ import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
 import tech.wenisch.contextcrate.metrics.CrateMetrics;
 import tech.wenisch.contextcrate.reranking.RerankingProvider;
 import tech.wenisch.contextcrate.repository.CrateRepository;
+import tech.wenisch.contextcrate.service.IndexingLimiter;
 
 /**
  * Search index in PostgreSQL with the pgvector extension.
@@ -40,7 +41,7 @@ import tech.wenisch.contextcrate.repository.CrateRepository;
 @Component
 @ConditionalOnProperty(name = "contextcrate.index.backend", havingValue = "pgvector")
 public class PgVectorSearchIndex implements SearchIndex {
-  static final int INSERT_BATCH = 200, EMBED_BATCH = 32;
+  static final int INSERT_BATCH = 200;
   private static final String COLUMNS = "id, kind, parent_id, run_id, chunk_id, url, title, ordinal, text, source_text, record_type";
 
   private final String prefix;
@@ -97,6 +98,11 @@ public class PgVectorSearchIndex implements SearchIndex {
     config.setInitializationFailTimeout(-1); // connect on first use, not at startup
     return new HikariDataSource(config);
   }
+
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
 
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
@@ -189,7 +195,7 @@ public class PgVectorSearchIndex implements SearchIndex {
       List<Row> rows = new ArrayList<>();
       rows.add(new Row(d.getId(), "document", null, d.getBody() == null ? "" : d.getBody(), false));
       for (ChunkRetrievalRecord c : chunks) rows.add(new Row(c.recordId(), c.isSummary() ? SUMMARY : "chunk", c, c.retrievalText(), c.isQuestion()));
-      List<float[]> vectors = embed(rows);
+      List<float[]> vectors = embed(crateId, rows);
       boolean withVector = embeddings.descriptor().dimensions() > 0;
       String t = PgVectorSql.quote(name);
       String insert = "insert into " + t + " (id, kind, parent_id, run_id, chunk_id, record_id, record_type, url, title, language, heading, ordinal, text, "
@@ -237,21 +243,11 @@ public class PgVectorSearchIndex implements SearchIndex {
     ps.setString(i, PgVectorSql.tsvectorText(d.getSourceUri()));
   }
 
-  private List<float[]> embed(List<Row> rows) throws IOException {
+  private List<float[]> embed(UUID crateId, List<Row> rows) throws IOException {
     if (!embeddings.available()) return null;
     try {
-      float[][] out = new float[rows.size()][];
-      for (boolean questions : new boolean[] {false, true}) {
-        List<Integer> slots = new ArrayList<>();
-        for (int i = 0; i < rows.size(); i++) if (rows.get(i).question() == questions) slots.add(i);
-        for (int from = 0; from < slots.size(); from += EMBED_BATCH) {
-          List<Integer> part = slots.subList(from, Math.min(slots.size(), from + EMBED_BATCH));
-          List<String> texts = part.stream().map(i -> rows.get(i).text()).toList();
-          List<float[]> vectors = questions ? embeddings.embedQueries(texts) : embeddings.embedDocuments(texts);
-          for (int i = 0; i < part.size(); i++) out[part.get(i)] = vectors.get(i);
-        }
-      }
-      return Arrays.asList(out);
+      return limiter.embed(embeddings, crateId,
+          rows.stream().map(r -> new IndexingLimiter.Text(r.text(), r.question())).toList());
     } catch (Exception e) {
       throw new IOException("Could not create document embeddings: " + e.getMessage(), e);
     }

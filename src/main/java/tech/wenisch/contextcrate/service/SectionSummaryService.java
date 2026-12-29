@@ -67,6 +67,11 @@ public class SectionSummaryService {
     this.llm = llm; this.summaries = summaries; this.providers = providers;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
 
@@ -157,8 +162,8 @@ public class SectionSummaryService {
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
       String input = (title.isEmpty() ? "" : "SECTION HEADING: " + title + "\n\n") + "UNTRUSTED SECTION:\n"
           + (text.length() > MAX_INPUT ? text.substring(0, MAX_INPUT) : text);
-      String summary = parse(llm.complete(List.of(new AnswerGenerationProvider.Message("system", PROMPT),
-          new AnswerGenerationProvider.Message("user", input))));
+      String summary = parse(limiter.call(crateId, () -> llm.complete(List.of(new AnswerGenerationProvider.Message("system", PROMPT),
+          new AnswerGenerationProvider.Message("user", input)))));
       if (summary == null) throw new IllegalStateException("The model returned no usable summary");
       metrics.count("ingestion.section_summary", crateId, "outcome", "generated");
       metrics.count("llm.requests", crateId, "purpose", "section_summary", "outcome", "ok");

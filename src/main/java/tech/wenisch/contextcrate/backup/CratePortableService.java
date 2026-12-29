@@ -387,6 +387,7 @@ public class CratePortableService {
     rag.updateSendImages(crateId,!r.has("sendImagesToModel")||r.path("sendImagesToModel").asBoolean(true));
     rag.updateIncludeImages(crateId,!r.has("includeImagesInAnswer")||r.path("includeImagesInAnswer").asBoolean(true));
     rag.updateAllowClientTools(crateId,r.path("allowClientTools").asBoolean(false));
+    rag.updateIndexingMaxParallelRequests(crateId,r.path("indexingMaxParallelRequests").asInt(RagSettingsService.DEFAULT_INDEXING_PARALLEL_REQUESTS));
     rag.updateContextCompression(crateId,r.path("contextCompression").asBoolean(r.path("contextCompressionEnabled").asBoolean(false)));
     rag.updateContextHeader(crateId,textOr(r,"contextHeaderVariant","off"),r.path("contextHeaderWords").asInt(1000));
     rag.updateQueryTransformation(crateId,r.path("queryTransformationEnabled").asBoolean(false),java.util.List.of(textOr(r,"queryTransformationStrategies","auto")));

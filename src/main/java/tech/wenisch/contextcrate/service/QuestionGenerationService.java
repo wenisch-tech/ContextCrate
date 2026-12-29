@@ -50,6 +50,11 @@ public class QuestionGenerationService {
     this.llm = llm; this.questions = questions; this.providers = providers;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
 
@@ -108,15 +113,17 @@ public class QuestionGenerationService {
         return new Generated(cached.stream().map(ChunkQuestion::getQuestion).toList(), fingerprint, false);
       }
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
-      long started = System.nanoTime();
-      String outcome = "ok";
       List<String> generated;
-      try {
-        generated = parse(llm.complete(List.of(
-            new AnswerGenerationProvider.Message("system", prompt(count)),
-            new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + chunk.getContent() + "\n</passage>")), 0), count);
-      } catch (Exception e) { outcome = "error"; throw e; }
-      finally { metrics.count("llm.requests", crateId, "purpose", "questions", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "questions"); }
+      try (var permit = limiter.acquire(crateId)) {
+        long started = System.nanoTime();
+        String outcome = "ok";
+        try {
+          generated = parse(llm.complete(List.of(
+              new AnswerGenerationProvider.Message("system", prompt(count)),
+              new AnswerGenerationProvider.Message("user", "<passage>\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + chunk.getContent() + "\n</passage>")), 0), count);
+        } catch (Exception e) { outcome = "error"; throw e; }
+        finally { metrics.count("llm.requests", crateId, "purpose", "questions", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "questions"); }
+      }
       if (generated.isEmpty()) throw new IllegalStateException("The model returned no usable questions");
       metrics.count("ingestion.enrichment.chunks", crateId, "outcome", "generated");
       metrics.summary("ingestion.enrichment.questions", crateId, generated.size());

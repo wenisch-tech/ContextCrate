@@ -20,6 +20,7 @@
       <p class="settings-nav__group">Retrieval &amp; answers</p>
       <a href="#memory" :class="{'active':active==='memory'}" th:if="${crate.kind.name() == 'MEMORY'}">Memory</a>
       <a href="#retrieval" :class="{'active':active==='retrieval'}">Retrieval</a>
+      <a href="#indexing" :class="{'active':active==='indexing'}">Indexing</a>
       <a href="#context-header" :class="{'active':active==='context-header'}">Chunk headers</a>
       <a href="#query-transformation" :class="{'active':active==='query-transformation'}">Query transformation</a>
       <a href="#adaptive" :class="{'active':active==='adaptive'}">Adaptive retrieval</a>
@@ -123,6 +124,13 @@
             <div class="field"><label class="field-label" for="mode">Default retrieval mode</label><select class="input" id="mode" name="retrievalMode"><option value="hybrid" th:selected="${rag.retrievalMode == 'hybrid'}">Hybrid</option><option value="fusion" th:selected="${rag.retrievalMode == 'fusion'}">Fusion (normalized scores)</option><option value="semantic" th:selected="${rag.retrievalMode == 'semantic'}">Semantic</option><option value="lexical" th:selected="${rag.retrievalMode == 'lexical'}">Lexical</option></select></div>
             <div class="field"><label class="field-label" for="fusion-weight">Fusion: weight of the vector search</label><input class="input" id="fusion-weight" name="fusionVectorWeight" type="number" min="0" max="1" step="0.05" th:value="${rag.fusionVectorWeight}"><p class="field-help">Only used in fusion mode. Keyword and vector scores are scaled to 0–1 and combined: 0 = keyword only, 0.5 = equal, 1 = vector only.</p></div>
             <div class="field"><label class="field-label" for="limit">Maximum sources per answer</label><input class="input" id="limit" name="sourceLimit" type="number" min="1" th:max="${answering.sourceLimit}" th:value="${rag.sourceLimit}"></div>
+          </div>
+        </section>
+
+        <section id="indexing" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Indexing</h2><p class="settings-hint">How hard ingestion and index rebuilds may use the model providers.</p></div></div>
+          <div class="panel-body">
+            <div class="field"><label class="field-label" for="indexing-parallel-requests">Parallel model requests</label><input class="input" id="indexing-parallel-requests" name="indexingMaxParallelRequests" type="number" min="1" max="64" th:value="${rag.indexingMaxParallelRequests}"><p class="field-help">Upper limit for the requests that indexing sends at the same time: embeddings, image descriptions and the answer-model calls for headers, summaries, captions, questions, propositions and the knowledge graph. Answers and searches are not limited. Applies per application instance.</p></div>
           </div>
         </section>
 

@@ -66,6 +66,11 @@ public class ContextHeaderService {
     this.llm = llm; this.contexts = contexts; this.providers = providers;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
 
@@ -93,9 +98,13 @@ public class ContextHeaderService {
         return new Context(cached.get().getTitle(), summary ? cached.get().getSummary() : null);
       }
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
-      Context generated = parse(llm.complete(List.of(
-          new AnswerGenerationProvider.Message("system", summary ? TITLE_SUMMARY_PROMPT : TITLE_PROMPT),
-          new AnswerGenerationProvider.Message("user", prompt(document, words)))), summary);
+      Context generated;
+      try (var permit = limiter.acquire(crateId)) {
+        started = System.nanoTime();
+        generated = parse(llm.complete(List.of(
+            new AnswerGenerationProvider.Message("system", summary ? TITLE_SUMMARY_PROMPT : TITLE_PROMPT),
+            new AnswerGenerationProvider.Message("user", prompt(document, words)))), summary);
+      }
       if (generated == null) throw new IllegalStateException("The model returned no usable title");
       cached.ifPresent(contexts::delete);
       contexts.flush();

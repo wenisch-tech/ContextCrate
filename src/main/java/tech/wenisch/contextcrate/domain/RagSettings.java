@@ -45,6 +45,9 @@ public class RagSettings {
   public boolean isGraphExtractionEnabled(){return graphExtractionEnabled;} public boolean isGraphRetrievalEnabled(){return graphRetrievalEnabled;} public String getGraphSearchMode(){return graphSearchMode;}
   @Column(name="graph_extraction_max_tokens",nullable=false) private int graphExtractionMaxTokens=4096;
   public int getGraphExtractionMaxTokens(){return graphExtractionMaxTokens;} public void updateGraphExtractionMaxTokens(int value){this.graphExtractionMaxTokens=value;}
+  /** Model requests that indexing runs at the same time for this crate. Answering is not limited. */
+  @Column(name="indexing_max_parallel_requests",nullable=false) private int indexingMaxParallelRequests=4;
+  public int getIndexingMaxParallelRequests(){return indexingMaxParallelRequests;} public void updateIndexingMaxParallelRequests(int value){this.indexingMaxParallelRequests=value;}
   public void updateGraphRag(boolean extraction,boolean retrieval,String mode){this.graphExtractionEnabled=extraction;this.graphRetrievalEnabled=retrieval;this.graphSearchMode=mode;}
   public boolean isAdaptiveRetrievalEnabled(){return adaptiveRetrievalEnabled;} public void updateAdaptiveRetrieval(boolean enabled){this.adaptiveRetrievalEnabled=enabled;}
   /** LLM based reranking: the answer model rates every retrieved candidate from 1 to 10; the best llmRerankTopN are kept. */

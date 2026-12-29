@@ -57,6 +57,11 @@ public class CaptionService {
     this.llm = llm; this.captions = captions; this.providers = providers;
   }
 
+  private IndexingLimiter limiter = IndexingLimiter.unlimited();
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLimiter(IndexingLimiter limiter) { this.limiter = limiter; }
+
   @Autowired(required = false)
   public void setMetrics(CrateMetrics metrics) { this.metrics = metrics; }
 
@@ -111,16 +116,18 @@ public class CaptionService {
         return new Generated(new Caption(kind, cached.get().getCaption()), fingerprint, false);
       }
       if (!llm.available()) throw new IllegalStateException("Answer model is unavailable");
-      long started = System.nanoTime();
-      String outcome = "ok";
       String caption;
-      try {
-        String content = chunk.getContent().length() > MAX_INPUT ? chunk.getContent().substring(0, MAX_INPUT) : chunk.getContent();
-        caption = parse(llm.complete(List.of(
-            new AnswerGenerationProvider.Message("system", prompt(kind)),
-            new AnswerGenerationProvider.Message("user", "<" + kind + ">\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + content + "\n</" + kind + ">")), 0));
-      } catch (Exception e) { outcome = "error"; throw e; }
-      finally { metrics.count("llm.requests", crateId, "purpose", "caption", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "caption"); }
+      try (var permit = limiter.acquire(crateId)) {
+        long started = System.nanoTime();
+        String outcome = "ok";
+        try {
+          String content = chunk.getContent().length() > MAX_INPUT ? chunk.getContent().substring(0, MAX_INPUT) : chunk.getContent();
+          caption = parse(llm.complete(List.of(
+              new AnswerGenerationProvider.Message("system", prompt(kind)),
+              new AnswerGenerationProvider.Message("user", "<" + kind + ">\n" + (chunk.getHeading() == null ? "" : "Section: " + chunk.getHeading() + "\n") + content + "\n</" + kind + ">")), 0));
+        } catch (Exception e) { outcome = "error"; throw e; }
+        finally { metrics.count("llm.requests", crateId, "purpose", "caption", "outcome", outcome); metrics.time("llm.duration", crateId, System.nanoTime() - started, "purpose", "caption"); }
+      }
       if (caption == null) throw new IllegalStateException("The model returned no usable caption");
       metrics.count("ingestion.captions", crateId, "kind", kind, "outcome", "generated");
       return new Generated(new Caption(kind, caption), fingerprint, true);
