@@ -43,7 +43,8 @@ public class RabbitPipelineQueue implements PipelineQueue {
   @Override
   @Transactional
   public Optional<PipelineMessage> claim(WorkStage stage) {
-    rabbit.receiveAndConvert("contextcrate." + key(stage), 1);
+    // 0 asks once without waiting; a timed receive starts a consumer and fails if the broker is slow.
+    rabbit.receiveAndConvert("contextcrate." + key(stage), 0);
     var rows =
         repository.claimable(
             stage,
