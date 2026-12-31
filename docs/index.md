@@ -1,6 +1,6 @@
 # ContextCrate
 
-ContextCrate is an open-source, self-hosted retrieval-augmented generation (RAG) platform. It
+ContextCrate is a source-available, self-hosted retrieval-augmented generation (RAG) platform. It
 ingests websites and Git repositories, turns them into searchable context, and answers questions
 from that context with citations you can trace back to the original source. Your content, your
 indexes and your credentials stay on infrastructure you control.

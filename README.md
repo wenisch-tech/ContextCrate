@@ -4,11 +4,11 @@
   <img src="docs/img/contextcrate-banner.png" alt="ContextCrate" />
 
   <p><strong>Turn your sources into trusted context.</strong></p>
-  <p>Open-source, self-hosted RAG for hybrid retrieval and verifiable AI answers.</p>
+  <p>Source-available, self-hosted RAG for hybrid retrieval and verifiable AI answers.</p>
 
 </div>
 
-ContextCrate is an open-source, self-hosted retrieval-augmented generation platform. It ingests websites, Git repositories, S3 buckets and Nextcloud folders, builds searchable context, and delivers grounded answers with citations you can inspect. Its top-level entity is a **crate**: an independently configured and authorized context workspace containing sources, ingestion jobs, documents, extraction rules, provider settings, artifacts, and its own vector-index namespace.
+ContextCrate is a source-available, self-hosted retrieval-augmented generation platform. It ingests websites, Git repositories, S3 buckets and Nextcloud folders, builds searchable context, and delivers grounded answers with citations you can inspect. Its top-level entity is a **crate**: an independently configured and authorized context workspace containing sources, ingestion jobs, documents, extraction rules, provider settings, artifacts, and its own vector-index namespace.
 
 ContextCrate keeps that context on infrastructure you control, combines lexical and semantic retrieval, and makes answer evidence traceable back to the original source. 
 
@@ -176,4 +176,10 @@ The full documentation is available at **[contextcrate.eu/docs](https://contextc
 
 The same pages live in the [`docs/`](docs/) folder of this repository.
 
-ContextCrate is licensed under AGPL-3.0.
+## License
+
+Copyright © Jean-Fabian Wenisch. ContextCrate is source available under the [Elastic License 2.0](LICENSE.md).
+
+You may use, modify and share it for free, privately and inside your company. You may not offer it to others as a hosted or managed service. For that, or for other terms, get a commercial license at [wenisch.tech](https://wenisch.tech).
+
+Versions up to 2.7.1 were released under the AGPL-3.0 and stay available under it. See [License](docs/license.md) for details.

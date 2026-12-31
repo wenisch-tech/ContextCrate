@@ -11,7 +11,7 @@ maintainers:
   - name: wenisch.tech
     url: https://wenisch.tech
 annotations:
-  artifacthub.io/license: AGPL-3.0
+  artifacthub.io/license: Elastic-2.0
   # Lets GitHub associate the OCI chart package with this source repository.
   org.opencontainers.image.source: https://github.com/wenisch-tech/ContextCrate
   artifacthub.io/links: |

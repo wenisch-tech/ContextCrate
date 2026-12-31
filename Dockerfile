@@ -24,7 +24,7 @@ LABEL org.opencontainers.image.title="ContextCrate" \
       org.opencontainers.image.source="https://github.com/wenisch-tech/ContextCrate" \
       org.opencontainers.image.authors="Jean-Fabian Wenisch (https://wenisch.tech)" \
       org.opencontainers.image.vendor="wenisch.tech" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.licenses="Elastic-2.0" \
       org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.revision="${BUILD_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
@@ -34,6 +34,7 @@ LABEL org.opencontainers.image.title="ContextCrate" \
 # UID/GID 65532 is this image's built-in "nonroot" user; no groupadd/useradd needed or possible.
 COPY --from=scaffold --chown=65532:65532 /app/data /app/data
 COPY --from=scaffold --chown=65532:65532 /models /models
+COPY LICENSE.md /app/LICENSE.md
 COPY --chown=65532:65532 target/contextcrate-*.jar /app/app.jar
 USER 65532:65532
 # The user has no writable home; JGit keeps its filesystem timing cache under this directory.

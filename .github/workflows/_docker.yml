@@ -64,7 +64,7 @@ jobs:
             echo 'org.opencontainers.image.source=https://github.com/wenisch-tech/ContextCrate'
             echo 'org.opencontainers.image.authors=Jean-Fabian Wenisch (https://wenisch.tech)'
             echo 'org.opencontainers.image.vendor=wenisch.tech'
-            echo 'org.opencontainers.image.licenses=AGPL-3.0-only'
+            echo 'org.opencontainers.image.licenses=Elastic-2.0'
             echo 'org.opencontainers.image.version=${{ inputs.version }}'
             echo 'org.opencontainers.image.revision=${{ github.sha }}'
             echo 'org.opencontainers.image.created=${{ steps.build_meta.outputs.date }}'
@@ -114,7 +114,7 @@ jobs:
             fi
           done
           licence="$(jq -r '."org.opencontainers.image.licenses" // ""' <<<"$labels")"
-          if [ "$licence" != "AGPL-3.0-only" ]; then
+          if [ "$licence" != "Elastic-2.0" ]; then
             echo "::error::Unexpected licence label: $licence"
             missing=1
           fi

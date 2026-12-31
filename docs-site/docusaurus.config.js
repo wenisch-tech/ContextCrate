@@ -63,7 +63,7 @@ const config = {
     footer: {
       style: 'dark',
       copyright:
-        'ContextCrate is open source, licensed under AGPL-3.0.<br/>' +
+        'ContextCrate is source available under the <a href="https://github.com/wenisch-tech/ContextCrate/blob/main/LICENSE.md">Elastic License 2.0</a>. Commercial licenses: <a href="https://wenisch.tech">wenisch.tech</a><br/>' +
         '<a href="https://github.com/wenisch-tech/ContextCrate">GitHub</a> · ' +
         '<a href="https://github.com/wenisch-tech/ContextCrate/issues/new">Report a bug</a>',
     },

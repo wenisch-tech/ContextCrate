@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.title="ContextCrate Browser Worker" \
       org.opencontainers.image.source="https://github.com/wenisch-tech/ContextCrate" \
       org.opencontainers.image.authors="Jean-Fabian Wenisch (https://wenisch.tech)" \
       org.opencontainers.image.vendor="wenisch.tech" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.licenses="Elastic-2.0" \
       org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.revision="${BUILD_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
@@ -25,6 +25,7 @@ LABEL org.opencontainers.image.title="ContextCrate Browser Worker" \
       org.opencontainers.image.base.digest="${BASE_DIGEST}" \
       tech.wenisch.image.verify="https://contextcrate.eu/docs/installation/docker/#image-metadata-and-verification"
 RUN useradd --system --uid 65532 --create-home contextcrate
+COPY LICENSE.md /app/LICENSE.md
 COPY target/contextcrate-*.jar /app/app.jar
 RUN chown -R contextcrate:contextcrate /app
 USER 65532:65532

@@ -21,7 +21,7 @@ const sidebars = {
         },
         {
           type: 'category', label: 'Operate', collapsed: true,
-          items: ['operations', 'grafana/README', 'backup-migration', 'upgrade-from-harvex', 'troubleshooting'],
+          items: ['operations', 'grafana/README', 'backup-migration', 'upgrade-from-harvex', 'troubleshooting', 'license'],
         },
       ],
     },
