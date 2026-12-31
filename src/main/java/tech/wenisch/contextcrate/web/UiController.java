@@ -168,8 +168,8 @@ public class UiController {
   }
 
   @GetMapping("/sources/new")
-  String newSource(Model model) {
-    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> !t.internal()).toList());
+  String newSource(@PathVariable UUID crateId, Model model) {
+    model.addAttribute("connectorTypes", java.util.Arrays.stream(ConnectorType.values()).filter(t -> !t.internal() && allowed(crateId).allowsConnector(t)).toList());
     return "source-form";
   }
 
@@ -511,7 +511,7 @@ public class UiController {
     model.addAttribute("stages", RunPresentation.stages(work));
     model.addAttribute("stageLabels", RunPresentation.stageLabels());
     model.addAttribute("statusLabels", RunPresentation.statusLabels());
-    model.addAttribute("failure", RunPresentation.failure(work));
+    model.addAttribute("failure", run.getFailureReason() != null ? run.getFailureReason() : RunPresentation.failure(work));
     model.addAttribute("duration", RunPresentation.duration(run.getStartedAt(), run.getFinishedAt()));
     model.addAttribute("liveSnapshot", liveView.snapshot(crateId, id));
 
@@ -579,6 +579,17 @@ public class UiController {
     return value == null || value.isBlank() ? null : value;
   }
 
+  private tech.wenisch.contextcrate.role.UsageGuard usage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setUsage(tech.wenisch.contextcrate.role.UsageGuard usage) { this.usage = usage; }
+
+  /** What the role of the user responsible for the crate allows. */
+  private tech.wenisch.contextcrate.role.EffectivePermissions allowed(UUID crateId) {
+    var allowed = crates.cratePermissions(crateId);
+    return allowed == null ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : allowed;
+  }
+
   @GetMapping("/documents")
   String docs(@PathVariable UUID crateId, @RequestParam(defaultValue = "") String q,
       @RequestParam(defaultValue = "") String contentQ,
@@ -602,8 +613,11 @@ public class UiController {
     model.addAttribute("availableSources", availableSources);
     model.addAttribute("sourceNames", availableSources.stream()
         .collect(java.util.stream.Collectors.toMap(Source::getId, Source::getName)));
-    model.addAttribute("searchResults", contentQ.isBlank() ? null
-        : index.search(new SearchIndex.SearchRequest(crateId, contentQ, 20, null, null, null)));
+    SearchIndex.SearchResults found = null;
+    if (!contentQ.isBlank()) try (var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crateId)) {
+      found = index.search(new SearchIndex.SearchRequest(crateId, contentQ, 20, null, null, null));
+    }
+    model.addAttribute("searchResults", found);
     model.addAttribute("sort", requestedSort.name().toLowerCase(Locale.ROOT));
     model.addAttribute("direction", requestedDirection.name().toLowerCase(Locale.ROOT));
     model.addAttribute("nextDirections", java.util.Map.of(
@@ -978,12 +992,13 @@ public class UiController {
     model.addAttribute("answering", properties.answering());
     var sharedSelection = providerSettings.selection(crateId);
     model.addAttribute("sharedSelection", sharedSelection);
-    model.addAttribute("allowCustomEndpoints", providerSettings.allowCustomEndpoints());
-    model.addAttribute("allowLocalModels", providerSettings.allowLocalModels());
-    model.addAttribute("allowVision", providerSettings.allowVisionDescriptions());
-    model.addAttribute("sharedEmbeddings", sharedModels.options(SharedModel.Kind.EMBEDDING, sharedSelection.embedding()));
-    model.addAttribute("sharedRerankings", sharedModels.options(SharedModel.Kind.RERANKING, sharedSelection.reranking()));
-    model.addAttribute("sharedAnswers", sharedModels.options(SharedModel.Kind.ANSWER, sharedSelection.answering()));
+    model.addAttribute("allowCustomEndpoints", providerSettings.allowCustomEndpoints(crateId));
+    model.addAttribute("allowLocalModels", providerSettings.allowLocalModels(crateId));
+    model.addAttribute("allowGraph", ragSettings.current(crateId).isGraphExtractionEnabled() || allowed(crateId).allows(tech.wenisch.contextcrate.role.Permission.GRAPH));
+    model.addAttribute("allowVision", providerSettings.allowVisionDescriptions(crateId));
+    model.addAttribute("sharedEmbeddings", sharedModels.options(crateId, SharedModel.Kind.EMBEDDING, sharedSelection.embedding()));
+    model.addAttribute("sharedRerankings", sharedModels.options(crateId, SharedModel.Kind.RERANKING, sharedSelection.reranking()));
+    model.addAttribute("sharedAnswers", sharedModels.options(crateId, SharedModel.Kind.ANSWER, sharedSelection.answering()));
     model.addAttribute("embeddingProvider", providerSettings.displayEmbedding(crateId));
     model.addAttribute("rerankingProvider", providerSettings.displayReranking(crateId));
     model.addAttribute("answerProvider", providerSettings.displayAnswer(crateId));
@@ -996,6 +1011,8 @@ public class UiController {
   String permissions(@PathVariable UUID crateId, Model model) {
     model.addAttribute("members", crates.memberViews(crateId));
     model.addAttribute("roles", CrateMember.Role.values());
+    model.addAttribute("addMemberRefusal", crates.addMemberRefusal(crateId));
+    model.addAttribute("roleAccess", crates.roleAccess(crateId));
     return "permissions";
   }
 
@@ -1026,7 +1043,7 @@ public class UiController {
       return new ModelAndView("redirect:/crates/" + crateId + "/permissions?error="
           + URLEncoder.encode(message, StandardCharsets.UTF_8));
     }
-    UiExceptionHandler.send(error, org.springframework.http.HttpStatus.BAD_REQUEST, request, response);
+    UiExceptionHandler.send(error, UiExceptionHandler.status(error), request, response);
     return null;
   }
 
@@ -1249,6 +1266,7 @@ public class UiController {
   String crateApiKeys(@PathVariable UUID crateId, Model model) {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     model.addAttribute("keys", apiKeys.crateKeys(crateId));
+    model.addAttribute("keysAllowed", allowed(crateId).allows(tech.wenisch.contextcrate.role.Permission.CRATE_API_KEYS));
     return "crate-api-keys";
   }
 
@@ -1258,7 +1276,7 @@ public class UiController {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     try {
       redirect.addFlashAttribute("createdToken", apiKeys.createCrate(crateId, name, role));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException | tech.wenisch.contextcrate.role.LimitExceededException e) {
       redirect.addFlashAttribute("keyError", e.getMessage());
     }
     return "redirect:/crates/" + crateId + "/api-keys";

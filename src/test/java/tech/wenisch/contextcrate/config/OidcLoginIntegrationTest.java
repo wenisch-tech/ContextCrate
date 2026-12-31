@@ -163,7 +163,7 @@ class OidcLoginIntegrationTest {
         .contains(admin ? "ROLE_ADMIN" : "ROLE_USER")
         .doesNotContain(admin ? "ROLE_USER" : "ROLE_ADMIN");
     var saved = ArgumentCaptor.forClass(AppUser.class);
-    verify(context.getBean(AppUserRepository.class)).save(saved.capture());
+    verify(context.getBean(AppUserRepository.class)).saveAndFlush(saved.capture());
     assertThat(saved.getValue().getEmail()).isEqualTo("oidc@example.com");
     assertThat(saved.getValue().getRole()).isEqualTo(admin ? "ADMIN" : "USER");
     assertThat(userInfoRequests.get()).isZero();
@@ -207,6 +207,87 @@ class OidcLoginIntegrationTest {
   }
 
   @Test
+  void aDisabledUserCannotSignIn() throws Exception {
+    var disabled = new AppUser(java.util.UUID.randomUUID(), "oidc@example.com", "{noop}oidc", "USER", false);
+    disabled.enabled(false);
+    org.mockito.Mockito.when(context.getBean(AppUserRepository.class).findByEmailIgnoreCase("oidc@example.com"))
+        .thenReturn(java.util.Optional.of(disabled));
+    var login = mvc.perform(get("/oauth2/authorization/keycloak")).andReturn();
+    var parameters = UriComponentsBuilder.fromUriString(login.getResponse().getRedirectedUrl()).build().getQueryParams();
+    idToken = signedIdToken(UriUtils.decode(parameters.getFirst("nonce"), StandardCharsets.UTF_8), true);
+    var session = (MockHttpSession) login.getRequest().getSession(false);
+
+    mvc.perform(get("/login/oauth2/code/keycloak").session(session).param("code", "test-code")
+            .param("state", UriUtils.decode(parameters.getFirst("state"), StandardCharsets.UTF_8)))
+        .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login?oidcError"));
+
+    assertThat(session.getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNull();
+    assertThat(disabled.getRole()).isEqualTo("USER");
+  }
+
+  /** Signs in an existing user whose token does or does not carry the administrator role. */
+  private void signIn(AppUser user, boolean adminInToken, AppUser... others) throws Exception {
+    var users = context.getBean(AppUserRepository.class);
+    org.mockito.Mockito.when(users.findByEmailIgnoreCase("oidc@example.com")).thenReturn(java.util.Optional.of(user));
+    var all = new java.util.ArrayList<>(List.of(others));
+    all.add(user);
+    org.mockito.Mockito.when(users.findAll()).thenReturn(all);
+    var login = mvc.perform(get("/oauth2/authorization/keycloak")).andReturn();
+    var parameters = UriComponentsBuilder.fromUriString(login.getResponse().getRedirectedUrl()).build().getQueryParams();
+    idToken = signedIdToken(UriUtils.decode(parameters.getFirst("nonce"), StandardCharsets.UTF_8), adminInToken);
+    var session = (MockHttpSession) login.getRequest().getSession(false);
+    mvc.perform(get("/login/oauth2/code/keycloak").session(session).param("code", "test-code")
+            .param("state", UriUtils.decode(parameters.getFirst("state"), StandardCharsets.UTF_8)))
+        .andExpect(redirectedUrl("/"));
+    var security = (SecurityContext) session.getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+    assertThat(security.getAuthentication().getAuthorities()).extracting("authority").contains("ROLE_" + user.getRole());
+  }
+
+  private static AppUser account(String email, String role) {
+    return new AppUser(java.util.UUID.randomUUID(), email, "{noop}oidc", role, false);
+  }
+
+  @Test
+  void theIdentityProviderTakesBackTheAdministratorRoleItGave() throws Exception {
+    var user = account("oidc@example.com", "USER");
+    var other = account("other@example.com", "ADMIN");
+    signIn(user, true, other);
+    assertThat(user.getRole()).isEqualTo("ADMIN");
+    signIn(user, false, other);
+    assertThat(user.getRole()).isEqualTo("USER");
+  }
+
+  @Test
+  void anAdministratorAppointedInContextCrateStaysOneWhateverTheTokenSays() throws Exception {
+    var user = account("oidc@example.com", "USER");
+    user.role("ADMIN");
+    var other = account("other@example.com", "ADMIN");
+    signIn(user, true, other);
+    signIn(user, false, other);
+    assertThat(user.getRole()).isEqualTo("ADMIN");
+  }
+
+  @Test
+  void theLastEnabledAdministratorIsKept() throws Exception {
+    var user = account("oidc@example.com", "USER");
+    var disabled = account("other@example.com", "ADMIN");
+    disabled.enabled(false);
+    signIn(user, true, disabled);
+    signIn(user, false, disabled);
+    assertThat(user.getRole()).isEqualTo("ADMIN");
+  }
+
+  @Test
+  void roleNamesComeFromTheKnownClaimsAndTheConfiguredOnes() {
+    var claims = Map.<String, Object>of("roles", List.of("a"), "groups", List.of("/support"),
+        "realm_access", Map.of("roles", List.of("b")), "resource_access", Map.of("client", Map.of("roles", List.of("c"))),
+        "https://example.com/teams", List.of("d"), "org", Map.of("unit", "e"), "other", List.of("ignored"));
+
+    assertThat(KeycloakOidcUserService.roleValues(claims, List.of("https://example.com/teams", "org.unit", "missing.claim")))
+        .containsExactlyInAnyOrder("a", "/support", "b", "c", "d", "e");
+  }
+
+  @Test
   void callbackCreatesUserFromPreferredUsernameWhenEmailIsAbsent() throws Exception {
     idTokenEmail = null;
     idTokenUsername = "keycloak-user";
@@ -224,7 +305,7 @@ class OidcLoginIntegrationTest {
         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
     assertThat(security.getAuthentication().getName()).isEqualTo("keycloak-user");
     var saved = ArgumentCaptor.forClass(AppUser.class);
-    verify(context.getBean(AppUserRepository.class)).save(saved.capture());
+    verify(context.getBean(AppUserRepository.class)).saveAndFlush(saved.capture());
     assertThat(saved.getValue().getEmail()).isEqualTo("keycloak-user");
     assertThat(saved.getValue().getRole()).isEqualTo("USER");
   }

@@ -57,13 +57,15 @@ public class EvaluationUiController {
   String page(@PathVariable UUID crateId, @RequestParam(defaultValue = "7") int days,
       @RequestParam(defaultValue = "false") boolean showIgnored, Model model) {
     var view = settings.view(crateId);
+    var allowed = crateService.cratePermissions(crateId);
+    model.addAttribute("allowEvaluation", view.enabled() || allowed == null || allowed.allows(tech.wenisch.contextcrate.role.Permission.EVALUATION));
     model.addAttribute("settings", view);
     model.addAttribute("summary", admin.summary(crateId, days));
     model.addAttribute("cases", admin.cases(crateId, 50, true, showIgnored));
     model.addAttribute("showIgnored", showIgnored);
     model.addAttribute("ignoreRules", admin.ignoreRules(crateId));
     model.addAttribute("golden", admin.golden(crateId));
-    model.addAttribute("judgeModels", sharedModels.options(SharedModel.Kind.JUDGE, view.judgeSharedModelId()));
+    model.addAttribute("judgeModels", sharedModels.options(crateId, SharedModel.Kind.JUDGE, view.judgeSharedModelId()));
     model.addAttribute("days", days);
     model.addAttribute("feedbackEntries", feedback == null ? java.util.List.of() : feedback.recent(crateId, 50));
     return "evaluation";

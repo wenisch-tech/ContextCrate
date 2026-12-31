@@ -7,10 +7,10 @@
           <fieldset class="dialog-section">
             <legend>Document storage</legend>
             <div class="choice-group">
-              <label class="choice"><input type="radio" name="storage-mode" value="GLOBAL" x-model="storage.mode" @change="stale('storage')"><span>Global storage provider</span></label>
+              <label class="choice"><input type="radio" name="storage-mode" value="GLOBAL" x-model="storage.mode" @change="stale('storage')" :disabled="!builtInStorage"><span>Global storage provider</span></label>
               <label class="choice"><input type="radio" name="storage-mode" value="S3" x-model="storage.mode" @change="stale('storage')" :disabled="!allowStorage"><span>Custom S3 storage</span></label>
             </div>
-            <p class="field-help" x-show="storage.mode === 'GLOBAL'">Downloaded pages and files are kept in the installation's <span th:text="${globalStorage}">storage</span>.<span x-show="!allowStorage" x-cloak> Your administrator has not enabled a dedicated storage per crate.</span></p>
+            <p class="field-help" x-show="storage.mode === 'GLOBAL'">Downloaded pages and files are kept in the installation's <span th:text="${globalStorage}">storage</span>.<span x-show="!allowStorage" x-cloak> Your role does not allow a storage of your own.</span></p>
 
             <div class="space-y-4" x-show="storage.mode === 'S3'" x-cloak>
               <div class="dialog-grid">
@@ -73,10 +73,10 @@
           <fieldset class="dialog-section">
             <legend>Search backend</legend>
             <div class="choice-group">
-              <label class="choice"><input type="radio" name="search-mode" value="GLOBAL" x-model="search.mode" @change="stale('searchBackend')"><span>Global search backend</span></label>
+              <label class="choice"><input type="radio" name="search-mode" value="GLOBAL" x-model="search.mode" @change="stale('searchBackend')" :disabled="!builtInSearch"><span>Global search backend</span></label>
               <label class="choice"><input type="radio" name="search-mode" value="CUSTOM" x-model="search.mode" @change="stale('searchBackend')" :disabled="!allowSearch"><span>Custom search backend</span></label>
             </div>
-            <p class="field-help" x-show="search.mode === 'GLOBAL'">Searches use the installation's <span th:text="${globalSearch}">search index</span>.<span x-show="!allowSearch" x-cloak> Your administrator has not enabled a dedicated search backend per crate.</span></p>
+            <p class="field-help" x-show="search.mode === 'GLOBAL'">Searches use the installation's <span th:text="${globalSearch}">search index</span>.<span x-show="!allowSearch" x-cloak> Your role does not allow a search backend of your own.</span></p>
 
             <div class="space-y-4" x-show="search.mode === 'CUSTOM'" x-cloak>
               <div class="dialog-grid">

@@ -27,14 +27,13 @@ class CrateServiceBackendsTest {
   CrateRepository crates = mock(CrateRepository.class);
   CrateMemberRepository members = mock(CrateMemberRepository.class);
   AppUserRepository users = mock(AppUserRepository.class);
-  SystemSettingRepository settings = mock(SystemSettingRepository.class);
   CrateAccessService access = mock(CrateAccessService.class);
   CrateBackendSettingsRepository backends = mock(CrateBackendSettingsRepository.class);
   StorageConnectionTester storageTester = mock(StorageConnectionTester.class);
   SearchBackendTester searchTester = mock(SearchBackendTester.class);
   RoutingArtifactStore routingStore = mock(RoutingArtifactStore.class);
   RoutingSearchIndex routingIndex = mock(RoutingSearchIndex.class);
-  SystemSetting policy = mock(SystemSetting.class);
+  tech.wenisch.contextcrate.role.PermissionService permissions = mock(tech.wenisch.contextcrate.role.PermissionService.class);
   CrateService service;
 
   static final ConnectionTest OK = new ConnectionTest(true, List.of(new ConnectionTest.Step("a", "Step", ConnectionTest.Status.OK, null)));
@@ -47,12 +46,19 @@ class CrateServiceBackendsTest {
     when(user.getEmail()).thenReturn("owner@example.test");
     when(user.getRole()).thenReturn("ADMIN");
     when(access.currentUser()).thenReturn(user);
-    when(settings.findById(1)).thenReturn(Optional.of(policy));
-    when(policy.getCrateCreationMode()).thenReturn(SystemSetting.CrateCreationMode.EVERYONE);
+    allow();
     when(crates.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
     var properties = mock(ContextCrateProperties.class, RETURNS_DEEP_STUBS);
-    service = new CrateService(crates, members, users, settings, mock(AuditLogRepository.class), access, mock(JdbcTemplate.class), properties, mock(SharedModelRepository.class));
+    service = new CrateService(crates, members, users, mock(AuditLogRepository.class), access, mock(JdbcTemplate.class), properties, mock(SharedModelRepository.class));
+    service.setPermissions(permissions);
     service.setBackends(backends, storageTester, searchTester, routingStore, routingIndex);
+  }
+
+  /** What the role allows on top of creating crates in the built-in stores. */
+  void allow(tech.wenisch.contextcrate.role.Permission... extra) {
+    var allowed = new ArrayList<>(List.of(tech.wenisch.contextcrate.role.Permission.CREATE_CRATES, tech.wenisch.contextcrate.role.Permission.BUILT_IN_STORAGE, tech.wenisch.contextcrate.role.Permission.BUILT_IN_SEARCH));
+    allowed.addAll(List.of(extra));
+    tech.wenisch.contextcrate.role.TestPermissions.set(permissions, tech.wenisch.contextcrate.role.TestPermissions.allowing(allowed.toArray(tech.wenisch.contextcrate.role.Permission[]::new)));
   }
 
   StorageChoice s3() { return new StorageChoice("S3", "https://s3.example.test", "eu-west-1", "my-bucket", "docs", "AKIA", "super-secret", true); }
@@ -67,9 +73,8 @@ class CrateServiceBackendsTest {
   }
 
   @Test
-  void dedicatedBackendsAreRefusedWhileThePolicyIsOff() {
-    when(policy.isAllowCustomStorage()).thenReturn(false);
-    when(policy.isAllowCustomSearchBackend()).thenReturn(false);
+  void dedicatedBackendsAreRefusedWhileTheRoleDoesNotAllowThem() {
+    allow();
     assertThatThrownBy(() -> service.create("A", "d", new BackendChoice(s3(), null))).isInstanceOf(BackendValidationException.class)
         .satisfies(e -> assertThat(((BackendValidationException) e).field()).isEqualTo("storage")).hasMessageContaining("not enabled");
     assertThatThrownBy(() -> service.create("A", "d", new BackendChoice(null, es()))).isInstanceOf(BackendValidationException.class)
@@ -80,10 +85,8 @@ class CrateServiceBackendsTest {
   }
 
   @Test
-  void ignoringTlsErrorsNeedsTheAdministratorPolicy() {
-    when(policy.isAllowCustomStorage()).thenReturn(true);
-    when(policy.isAllowCustomSearchBackend()).thenReturn(true);
-    when(policy.isAllowUnsafeBackends()).thenReturn(false);
+  void ignoringTlsErrorsNeedsTheRole() {
+    allow(tech.wenisch.contextcrate.role.Permission.CUSTOM_STORAGE, tech.wenisch.contextcrate.role.Permission.CUSTOM_SEARCH);
     var unsafeS3 = new StorageChoice("S3", "https://s3.example.test", "r", "b", null, "AKIA", "secret", true, true);
     var unsafeEs = new SearchChoice("CUSTOM", "elasticsearch", "https://es.example.test:9200", "key", null, null, null, true);
     assertThatThrownBy(() -> service.create("A", "d", new BackendChoice(unsafeS3, null))).isInstanceOf(BackendValidationException.class).hasMessageContaining("TLS");
@@ -93,7 +96,7 @@ class CrateServiceBackendsTest {
     verify(crates, never()).saveAndFlush(any());
     verifyNoInteractions(storageTester, searchTester);
 
-    when(policy.isAllowUnsafeBackends()).thenReturn(true);
+    allow(tech.wenisch.contextcrate.role.Permission.CUSTOM_STORAGE, tech.wenisch.contextcrate.role.Permission.CUSTOM_SEARCH, tech.wenisch.contextcrate.role.Permission.UNSAFE_BACKENDS);
     when(storageTester.test(any())).thenReturn(OK);
     service.create("B", "d", new BackendChoice(unsafeS3, null));
     var saved = ArgumentCaptor.forClass(CrateBackendSettings.class);
@@ -103,7 +106,7 @@ class CrateServiceBackendsTest {
 
   @Test
   void aFailedConnectionTestStopsCreationAndReportsTheSteps() {
-    when(policy.isAllowCustomStorage()).thenReturn(true);
+    allow(tech.wenisch.contextcrate.role.Permission.CUSTOM_STORAGE);
     when(storageTester.test(any())).thenReturn(FAILED);
     assertThatThrownBy(() -> service.create("A", "d", new BackendChoice(s3(), null))).isInstanceOf(BackendValidationException.class)
         .hasMessageContaining("Bucket found").hasMessageContaining("does not exist")
@@ -114,8 +117,7 @@ class CrateServiceBackendsTest {
 
   @Test
   void aWorkingDedicatedConfigurationIsStoredAndTheRoutingCachesAreReset() {
-    when(policy.isAllowCustomStorage()).thenReturn(true);
-    when(policy.isAllowCustomSearchBackend()).thenReturn(true);
+    allow(tech.wenisch.contextcrate.role.Permission.CUSTOM_STORAGE, tech.wenisch.contextcrate.role.Permission.CUSTOM_SEARCH);
     when(storageTester.test(any())).thenReturn(OK);
     when(searchTester.test(any())).thenReturn(OK);
 
@@ -135,7 +137,7 @@ class CrateServiceBackendsTest {
 
   @Test
   void onlyThePartThatWasChosenIsStoredAndTested() {
-    when(policy.isAllowCustomSearchBackend()).thenReturn(true);
+    allow(tech.wenisch.contextcrate.role.Permission.CUSTOM_SEARCH);
     when(searchTester.test(any())).thenReturn(OK);
     service.create("Search only", "d", new BackendChoice(null, es()));
     var saved = ArgumentCaptor.forClass(CrateBackendSettings.class);

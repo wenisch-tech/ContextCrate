@@ -88,7 +88,7 @@ public class ModelCatalogController {
 
   private void requireCustomEndpoints(UUID crateId) {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
-    if (!providers.allowCustomEndpoints())
+    if (!providers.allowCustomEndpoints(crateId))
       throw new org.springframework.security.access.AccessDeniedException("Custom endpoints are disabled by the administrator");
   }
 

@@ -121,6 +121,13 @@ public class GitSourceRetriever {
         ingestFile(file, relative, image, limit, run, source, config, revision, durationMillis);
         accepted++;
       } catch (Exception e) {
+        var refused = tech.wenisch.contextcrate.role.LimitExceededException.in(e);
+        if (refused != null) {
+          // The storage is full. Not an error of the fetch: that would roll back the records of the files stored so far.
+          run.stop(refused.getMessage());
+          runs.save(run);
+          return;
+        }
         // One bad file (too large for the store, unreadable, ...) must not fail the whole fetch.
         skipped++;
         log.warn("Skipping git file {}: {}", relative, safe(e));

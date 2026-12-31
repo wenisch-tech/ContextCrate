@@ -61,6 +61,7 @@ public class UiErrorViewResolver implements ErrorViewResolver {
   }
 
   private static String message(HttpStatus status, Throwable error) {
+    if (error instanceof tech.wenisch.contextcrate.role.LimitExceededException) return error.getMessage();
     return switch (status) {
       case BAD_REQUEST -> (error instanceof IllegalArgumentException || error instanceof IllegalStateException)
           && error.getMessage() != null ? error.getMessage() : "The request could not be processed.";
@@ -77,6 +78,7 @@ public class UiErrorViewResolver implements ErrorViewResolver {
       case BAD_REQUEST -> "The request was rejected";
       case FORBIDDEN -> "Access denied";
       case NOT_FOUND -> "Not found";
+      case CONFLICT, TOO_MANY_REQUESTS -> "Limit reached";
       default -> "Something went wrong";
     };
   }

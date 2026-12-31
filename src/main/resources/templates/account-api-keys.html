@@ -41,7 +41,8 @@
     </form></div>
   </div>
 
-  <form class="card panel p-4" method="post" action="/account/api-keys">
+  <div class="alert alert-warning" th:if="${!keysAllowed}">Your role does not allow personal API keys. Existing keys do not work.</div>
+  <form th:if="${keysAllowed}" class="card panel p-4" method="post" action="/account/api-keys">
     <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
     <h2 class="h5">Create API key</h2>
     <div class="row g-3">

@@ -29,10 +29,25 @@ public class AccountController {
     user.changePassword(passwords.encode(newPassword));users.save(user);return "redirect:/";
   }
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+  private tech.wenisch.contextcrate.role.AccountLimits limits;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setRoles(tech.wenisch.contextcrate.role.PermissionService permissions, tech.wenisch.contextcrate.role.AccountLimits limits) { this.permissions = permissions; this.limits = limits; }
+
+  @GetMapping("/account/limits")
+  String limits(Model model) {
+    model.addAttribute("isAdmin", access.isAdmin());
+    model.addAttribute("currentUser", access.currentUser());
+    model.addAttribute("limits", limits.of(access.currentUser()));
+    return "account-limits";
+  }
+
   @GetMapping("/account/api-keys")
   String apiKeys(Model model) {
     model.addAttribute("isAdmin", access.isAdmin());
     model.addAttribute("currentUser", access.currentUser());
+    model.addAttribute("keysAllowed", permissions == null || permissions.forUser(access.currentUser()).allows(tech.wenisch.contextcrate.role.Permission.PERSONAL_API_KEYS));
     model.addAttribute("keys", apiKeys.personalKeys(access.currentUser().getId()));
     return "account-api-keys";
   }
@@ -41,7 +56,7 @@ public class AccountController {
   String createApiKey(@RequestParam String name, RedirectAttributes redirect) {
     try {
       redirect.addFlashAttribute("createdToken", apiKeys.createPersonal(access.currentUser().getId(), name));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException | tech.wenisch.contextcrate.role.LimitExceededException e) {
       redirect.addFlashAttribute("keyError", e.getMessage());
     }
     return "redirect:/account/api-keys";

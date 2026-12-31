@@ -51,6 +51,41 @@ class IndexingLimiterTest {
   }
 
   @Test
+  void allCratesOfOneUserShareTheLimitOfTheirRoleAndNoSlotIsLost() throws Exception {
+    var user = UUID.randomUUID();
+    var role = tech.wenisch.contextcrate.role.TestPermissions.role("Two", java.util.Set.of(),
+        java.util.Map.of(tech.wenisch.contextcrate.role.Limit.PARALLEL_INDEXING, 2L));
+    var permissions = tech.wenisch.contextcrate.role.TestPermissions.service(
+        tech.wenisch.contextcrate.role.EffectivePermissions.merge(List.of(role)));
+    org.mockito.Mockito.when(permissions.responsibleUser(org.mockito.ArgumentMatchers.any())).thenReturn(user);
+    var limiter = new IndexingLimiter(id -> 3);
+    limiter.setPermissions(permissions);
+    var crates = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var running = new AtomicInteger();
+    var highest = new AtomicInteger();
+
+    try (var executor = Executors.newFixedThreadPool(12)) {
+      var futures = new ArrayList<Future<?>>();
+      for (int i = 0; i < 36; i++) {
+        var id = crates.get(i % 3);
+        futures.add(executor.submit(() -> limiter.call(id, () -> {
+          highest.accumulateAndGet(running.incrementAndGet(), Math::max);
+          Thread.sleep(10);
+          running.decrementAndGet();
+          return null;
+        })));
+      }
+      for (var future : futures) future.get(10, TimeUnit.SECONDS);
+    }
+    assertThat(highest).hasValue(2);
+
+    // Every slot is free again: both can be taken at once.
+    try (var one = limiter.acquire(crates.get(0)); var two = limiter.acquire(crates.get(1))) {
+      assertThat(one).isNotNull();
+    }
+  }
+
+  @Test
   void aRaisedLimitReleasesAWaitingRequest() throws Exception {
     var limit = new AtomicInteger(1);
     var limiter = new IndexingLimiter(id -> limit.get());

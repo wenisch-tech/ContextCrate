@@ -18,6 +18,15 @@ public class ApiExceptionHandler {
                 e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
   }
 
+  /** A role that does not allow something (403), a quota that is used up (409), or too many requests (429). */
+  @ExceptionHandler(tech.wenisch.contextcrate.role.LimitExceededException.class)
+  ResponseEntity<Map<String, Object>> refused(tech.wenisch.contextcrate.role.LimitExceededException e) {
+    // The type is set explicitly: a client that accepts only an event stream gets this answer as well.
+    var response = ResponseEntity.status(e.status()).contentType(MediaType.APPLICATION_JSON);
+    if (e.retryAfterSeconds() > 0) response.header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+    return response.body(Map.of("timestamp", Instant.now().toString(), "error", e.getMessage()));
+  }
+
   /** A refused or failed dedicated backend: which part, why, and the steps of the connection test. */
   @ExceptionHandler(tech.wenisch.contextcrate.backend.BackendValidationException.class)
   ResponseEntity<Map<String, Object>> backend(tech.wenisch.contextcrate.backend.BackendValidationException e) {

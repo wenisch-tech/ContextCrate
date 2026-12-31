@@ -6,18 +6,19 @@
   <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
 <body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('Workspace')}"></header><main class="page">
   <div class="mb-4"><p class="eyebrow">ADMINISTRATION</p><h1 class="display-6 fw-semibold">Installation settings</h1>
-    <p class="text-secondary">Users, crate creation policy, every crate in this installation, and system operations.</p></div>
+    <p class="text-secondary">Users, roles, every crate in this installation, and system operations.</p></div>
 
   <div class="alert alert-success" th:if="${param.userCreated != null}">User created. Share the temporary password; it must be changed at the first sign-in.</div>
   <div class="alert alert-success" th:if="${param.userSaved != null}">User updated.</div>
   <div class="alert alert-success" th:if="${param.passwordReset != null}">Temporary password set. The user must change it at the next sign-in.</div>
-  <div class="alert alert-success" th:if="${param.policySaved != null}">Policy saved.</div>
+  <div class="alert alert-success" th:if="${param.roleSaved != null}">Role saved. It applies within a few seconds.</div>
+  <div class="alert alert-success" th:if="${param.roleDeleted != null}">Role deleted.</div>
+  <div class="alert alert-success" th:if="${param.responsibleSaved != null}">Responsible user changed.</div>
+  <div class="alert alert-warning" th:if="${responsibleWarning != null}" th:text="${responsibleWarning}"></div>
   <div class="alert alert-success" th:if="${param.onboardingPolicySaved != null}">Onboarding policy saved.</div>
   <div class="alert alert-success" th:if="${param.timeZoneSaved != null}">Time zone saved.</div>
-  <div class="alert alert-success" th:if="${param.modelPolicySaved != null}">Model policy saved.</div>
   <div class="alert alert-success" th:if="${param.systemPromptsSaved != null}">System prompt settings saved.</div>
   <div class="alert alert-info" th:if="${param.crateDeleting != null}">The crate is being deleted. Its data is removed in the background; the list shows PURGE_FAILED if that does not succeed, and the deletion can be retried.</div>
-  <div class="alert alert-success" th:if="${param.backendPolicySaved != null}">Storage and search policy saved.</div>
   <div class="alert alert-success" th:if="${param.modelSaved != null}">Shared model saved.</div>
   <div class="alert alert-success" th:if="${param.modelDeleted != null}">Shared model deleted.</div>
   <div class="alert alert-success" th:if="${param.elevationStarted != null}">Elevation started. It expires automatically after 30 minutes.</div>
@@ -27,6 +28,7 @@
 
   <ul class="nav nav-pills mb-4 gap-2" role="tablist">
     <li class="nav-item"><button class="nav-link active" data-ui-toggle="pill" data-ui-target="#users" type="button">Users</button></li>
+    <li class="nav-item"><button class="nav-link" data-ui-toggle="pill" data-ui-target="#roles" type="button">Roles</button></li>
     <li class="nav-item"><button class="nav-link" data-ui-toggle="pill" data-ui-target="#policies" type="button">Policies</button></li>
     <li class="nav-item"><button class="nav-link" data-ui-toggle="pill" data-ui-target="#models" type="button">Models</button></li>
     <li class="nav-item"><button class="nav-link" data-ui-toggle="pill" data-ui-target="#crates" type="button">Crates</button></li>
@@ -36,19 +38,21 @@
   <div class="tab-content">
     <section class="tab-pane fade show active" id="users">
       <div class="card panel table-responsive mb-4"><table class="table align-middle mb-0">
-        <thead><tr><th>E-mail</th><th>Role</th><th>Status</th><th>Can create crates</th><th>Created</th><th class="text-end">Actions</th></tr></thead>
+        <thead><tr><th>E-mail</th><th>Account</th><th>Status</th><th>Roles</th><th>Created</th><th class="text-end">Actions</th></tr></thead>
         <tbody><tr th:each="user:${users}">
           <td><span th:text="${user.email}"></span><span class="badge text-bg-info ms-2" th:if="${user.id == currentUserId}">you</span>
             <div class="text-secondary small" th:if="${user.passwordChangeRequired}">Password change pending</div></td>
           <td><span class="badge" th:classappend="${user.role == 'ADMIN'} ? 'text-bg-primary' : 'text-bg-secondary'" th:text="${user.role}"></span></td>
           <td><span class="badge" th:classappend="${user.enabled} ? 'text-bg-success' : 'text-bg-danger'" th:text="${user.enabled} ? 'Enabled' : 'Disabled'"></span></td>
-          <td><form method="post" th:action="@{/admin/users/{id}/entitlement(id=${user.id})}">
-              <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-              <input type="hidden" name="allowed" th:value="${!user.canCreateCrates}">
-              <button class="btn btn-sm" th:classappend="${user.canCreateCrates} ? 'btn-outline-success' : 'btn-outline-secondary'"
-                      th:text="${user.canCreateCrates} ? 'Allowed' : 'Not allowed'"></button></form></td>
+          <td>
+            <span class="small text-secondary" th:if="${user.role == 'ADMIN'}">Unrestricted</span>
+            <th:block th:if="${user.role != 'ADMIN'}" th:with="held=${userRoles != null ? userRoles.get(user.id) : null}">
+              <span class="small text-secondary" th:if="${held == null}">Default</span>
+              <span class="badge text-bg-secondary me-1" th:each="entry:${held}" th:title="${entry.oidc() ? 'Assigned by the identity provider' : 'Assigned by an administrator'}" th:text="${entry.role().name()} + ${entry.oidc() ? ' (via OIDC)' : ''}"></span>
+            </th:block></td>
           <td class="small text-secondary" th:text="${#strings.substring(user.createdAt, 0, 10)}"></td>
           <td class="text-end"><div class="d-flex justify-content-end flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/admin/users/{id}/access(id=${user.id})}">Roles</a>
             <form method="post" th:action="@{/admin/users/{id}/role(id=${user.id})}">
               <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
               <input type="hidden" name="role" th:value="${user.role == 'ADMIN'} ? 'USER' : 'ADMIN'">
@@ -80,7 +84,7 @@
       <form class="card panel p-4" method="post" action="/admin/users">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <h2 class="h5">Create user</h2>
-        <p class="text-secondary small">The account starts as <code>USER</code> without a crate-creation entitlement. Add it to a crate from that crate's member list.</p>
+        <p class="text-secondary small">The account starts with the <strong>Default</strong> role. Assign other roles in the list above.</p>
         <div class="row g-3">
           <div class="col-md-6"><label class="form-label" for="new-email">E-mail</label><input class="form-control" id="new-email" type="email" name="email" required maxlength="320"></div>
           <div class="col-md-6"><label class="form-label" for="new-password">Temporary password</label><input class="form-control" id="new-password" type="text" name="temporaryPassword" required minlength="12" autocomplete="off">
@@ -90,7 +94,35 @@
       </form>
     </section>
 
+    <section class="tab-pane fade" id="roles">
+      <div class="card panel p-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h2 class="h5 mb-0">Roles</h2><a class="btn btn-primary btn-sm" href="/admin/roles/new">New role</a></div>
+        <p class="text-secondary small mt-2 mb-0">A role defines what its users may do and how much they may use. A user with several roles gets the most generous value of each setting. The <strong>Default</strong> role applies to users without any other role. Administrators have no limits.</p>
+      </div>
+      <div class="card panel table-responsive"><table class="table align-middle mb-0">
+        <thead><tr><th>Role</th><th>Users</th><th>Crates</th><th>Members per crate</th><th>Storage</th><th>Identity provider</th><th class="text-end">Actions</th></tr></thead>
+        <tbody><tr th:each="row:${roleRows}" th:with="role=${row.role()}">
+          <td><a class="fw-semibold text-decoration-none" th:href="@{/admin/roles/{id}(id=${role.id()})}" th:text="${role.name()}"></a>
+            <span class="badge text-bg-info ms-2" th:if="${role.builtIn()}">built in</span>
+            <div class="text-secondary small" th:text="${role.description()}"></div></td>
+          <td th:text="${row.users()}"></td>
+          <td th:with="n=${role.limit(T(tech.wenisch.contextcrate.role.Limit).CRATES)}" th:text="${!role.allows(T(tech.wenisch.contextcrate.role.Permission).CREATE_CRATES) ? 'None' : (n == 0 ? 'Unlimited' : n)}"></td>
+          <td th:with="n=${role.limit(T(tech.wenisch.contextcrate.role.Limit).MEMBERS)}" th:text="${!role.allows(T(tech.wenisch.contextcrate.role.Permission).ADD_MEMBERS) ? 'None' : (n == 0 ? 'Unlimited' : n)}"></td>
+          <td th:with="n=${role.storageGigabytes()}" th:text="${!role.allows(T(tech.wenisch.contextcrate.role.Permission).BUILT_IN_STORAGE) ? 'Own storage only' : (n == '0' ? 'Unlimited' : n + ' GB')}"></td>
+          <td class="small text-secondary" th:text="${role.oidcValues().isEmpty() ? '–' : #strings.listJoin(role.oidcValues(), ', ')}"></td>
+          <td class="text-end"><div class="d-flex justify-content-end flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/admin/roles/{id}(id=${role.id()})}">Edit</a>
+            <form method="post" th:action="@{/admin/roles/{id}/duplicate(id=${role.id()})}"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><button class="btn btn-sm btn-outline-secondary">Duplicate</button></form>
+          </div></td>
+        </tr></tbody>
+      </table></div>
+    </section>
+
     <section class="tab-pane fade" id="policies">
+      <div class="card panel p-4 mb-4">
+        <h2 class="h5">Permissions and limits</h2>
+        <p class="text-secondary small mb-0">Who may create crates, use their own models, storage and search, or write system prompts is part of the roles. The former installation-wide settings are in the <a th:href="@{/admin/roles/{id}(id='00000000-0000-0000-0000-0000000000d0')}">Default role</a>.</p>
+      </div>
       <form class="card panel p-4 mb-4" method="post" action="/admin/settings/onboarding-policy" th:attr="x-data=|{ policy: '${systemSetting.onboardingPolicy}' }|">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <h2 class="h5">Onboarding policy</h2>
@@ -100,7 +132,7 @@
           <option th:each="value:${onboardingPolicies}" th:value="${value}" th:text="${value}" th:selected="${value == systemSetting.onboardingPolicy}"></option>
         </select>
         <div class="form-text mt-2"><strong>ADD_TO_EXISTING_CRATE</strong> — add new users to a selected crate as Viewers.<br>
-          <strong>SHOW_NEW_CRATE_DIALOG</strong> — require the user to create one first crate, even when normal creation policy would deny it.<br>
+          <strong>SHOW_NEW_CRATE_DIALOG</strong> — require the user to create one first crate, even when their role would deny it.<br>
           <strong>DO_NOTHING</strong> — leave the user on their crate overview.</div>
         <div class="mt-3" x-show="policy === 'ADD_TO_EXISTING_CRATE'" x-cloak>
           <label class="form-label" for="onboarding-crate">Crate</label>
@@ -111,52 +143,16 @@
         </div>
         <button class="btn btn-primary mt-4">Save onboarding policy</button>
       </form>
-      <form class="card panel p-4 mb-4" method="post" action="/admin/settings/model-policy">
-        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <h2 class="h5">Model policy</h2>
-        <p class="text-secondary small">What crate owners may configure themselves. Shared models (see the Models tab) are always selectable. Crates that already use a custom setup keep working; they just can no longer change it.</p>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="allow-custom" name="allowCustomEndpoints" value="true" th:checked="${systemSetting.allowCustomEndpoints}"><label class="form-check-label" for="allow-custom">Users may add their own OpenAI-compatible / Cohere-compatible endpoints</label></div>
-        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="allow-local" name="allowLocalModels" value="true" th:checked="${systemSetting.allowLocalModels}"><label class="form-check-label" for="allow-local">Users may configure their own local ONNX models (model id, revision, download URL, paths)</label></div>
-        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="allow-vision" name="allowVisionDescriptions" value="true" th:checked="${systemSetting.allowVisionDescriptions}"><label class="form-check-label" for="allow-vision">Crates may send images to a vision model to have them described</label></div>
-        <button class="btn btn-primary mt-4">Save model policy</button>
-      </form>
       <form class="card panel p-4 mb-4" method="post" action="/admin/settings/system-prompts" x-data="{text: $el.querySelector('textarea').value, max: 4000}">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
         <h2 class="h5">System prompts</h2>
-        <p class="text-secondary small">The answer model always follows ContextCrate's built-in rules (grounding, citations, untrusted sources). On top of them you can add an installation-wide prompt, and let crate owners add their own. Each layer is added after the previous one and cannot override it.</p>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="allow-crate-prompts" name="allowCrateSystemPrompts" value="true" th:checked="${systemSetting.allowCrateSystemPrompts}"><label class="form-check-label" for="allow-crate-prompts">Crate owners may add their own system prompt</label></div>
-        <div class="form-text">Turning this off keeps the prompts crate owners already wrote, but they are no longer applied.</div>
+        <p class="text-secondary small">The answer model always follows ContextCrate's built-in rules (grounding, citations, untrusted sources). On top of them you can add an installation-wide prompt. Whether crate owners may add their own is part of their role. Each layer is added after the previous one and cannot override it.</p>
         <div class="field mt-4">
           <label class="field-label" for="global-system-prompt">Installation-wide system prompt <span class="font-normal text-ink-500">(optional)</span></label>
           <textarea class="input" id="global-system-prompt" name="globalSystemPrompt" rows="6" maxlength="4000" x-model="text" th:text="${systemSetting.globalSystemPrompt}" aria-describedby="global-prompt-help"></textarea>
           <p class="field-help" id="global-prompt-help"><span x-text="text.length">0</span> / <span x-text="max">4000</span> characters. Applies to every crate, always comes before a crate's own prompt, and is visible to crate owners in their settings. Use it for tone, language or company rules, not for secrets.</p>
         </div>
         <button class="btn btn-primary mt-4">Save system prompt settings</button>
-      </form>
-      <form class="card panel p-4 mb-4" method="post" action="/admin/settings/backend-policy">
-        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <h2 class="h5">Dedicated storage and search</h2>
-        <p class="text-secondary small">By default every crate uses the storage provider and the search backend of the installation. Allow crate creators to choose their own when they create a crate. The choice is fixed afterwards. Endpoints must not point into private networks unless the crawler allows it.</p>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="allow-custom-storage" name="allowCustomStorage" value="true" th:checked="${systemSetting.allowCustomStorage}"><label class="form-check-label" for="allow-custom-storage">Crates may use their own S3-compatible storage for documents</label></div>
-        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="allow-custom-search" name="allowCustomSearchBackend" value="true" th:checked="${systemSetting.allowCustomSearchBackend}"><label class="form-check-label" for="allow-custom-search">Crates may use their own search backend (OpenSearch, Elasticsearch, Qdrant or pgvector)</label></div>
-        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="allow-unsafe-backends" name="allowUnsafeBackends" value="true" th:checked="${systemSetting.allowUnsafeBackends}"><label class="form-check-label" for="allow-unsafe-backends">Users may ignore unsafe backends (accept self-signed or otherwise untrusted TLS certificates of their own S3 or search backend)</label></div>
-        <p class="text-secondary small mt-1 mb-0">Without this, a backend with an untrusted certificate is refused. The installation-wide <code>contextcrate.tls.trust-all-certificates</code> setting applies to these backends as well, regardless of this option.</p>
-        <button class="btn btn-primary mt-4">Save storage and search policy</button>
-      </form>
-      <form class="card panel p-4" method="post" action="/admin/settings/crate-creation">
-        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <h2 class="h5">Crate creation</h2>
-        <p class="text-secondary small">Who may create new crates. Administrators may always create crates, regardless of this setting.</p>
-        <label class="form-label" for="mode">Mode</label>
-        <select class="form-select" id="mode" name="mode">
-          <option th:each="value:${creationModes}" th:value="${value}" th:text="${value}" th:selected="${value == systemSetting.crateCreationMode}"></option>
-        </select>
-        <div class="form-text mt-2">
-          <strong>EVERYONE</strong> — every signed-in user may create crates.<br>
-          <strong>ADMINS_ONLY</strong> — only administrators.<br>
-          <strong>ENTITLED_USERS</strong> — administrators plus users with the entitlement granted on the Users tab.
-        </div>
-        <button class="btn btn-primary mt-4">Save policy</button>
       </form>
       <form class="card panel p-4 mt-4" method="post" action="/admin/settings/time-zone">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -245,15 +241,18 @@
       </div>
 
       <div class="card panel table-responsive"><table class="table align-middle mb-0">
-        <thead><tr><th>Crate</th><th>Status</th><th>Documents</th><th>Sources</th><th>Members</th><th>Updated</th><th class="text-end">Actions</th></tr></thead>
+        <thead><tr><th>Crate</th><th>Status</th><th>Documents</th><th>Sources</th><th>Members</th><th>Responsible</th><th>Storage</th><th>Updated</th><th class="text-end">Actions</th></tr></thead>
         <tbody><tr th:each="card:${cards}">
           <td><a class="fw-semibold text-decoration-none" th:href="@{/crates/{id}(id=${card.crate.id})}" th:text="${card.crate.name}"></a>
             <div class="text-secondary small" th:text="${card.role != null} ? ${card.role} : 'No membership'"></div></td>
           <td><span class="badge" th:classappend="${card.crate.status.name() == 'ACTIVE'} ? 'text-bg-success' : (${card.crate.status.name() == 'PURGE_FAILED'} ? 'text-bg-danger' : (${card.crate.status.name() == 'ARCHIVED'} ? 'text-bg-secondary' : 'text-bg-warning'))" th:text="${card.crate.status}"></span></td>
           <td th:text="${card.documents}"></td><td th:text="${card.sources}"></td><td th:text="${card.members}"></td>
+          <td class="small"><span th:text="${card.crate.responsibleUserId == null ? 'Nobody (no limits)' : (emails != null ? emails.get(card.crate.responsibleUserId) : '')}"></span></td>
+          <td class="small text-secondary" th:text="${crateStorage != null and crateStorage.containsKey(card.crate.id) ? crateStorage.get(card.crate.id) : '0 bytes'}"></td>
           <td class="small text-secondary" th:text="${card.updatedOn()}"></td>
           <td class="text-end" th:attr="x-data=|deleteCrate({ crateId: '${card.crate.id}', name: '${#strings.escapeJavaScript(card.crate.name)}', redirect: '/admin?crateDeleting#crates' })|">
             <button class="btn btn-sm btn-outline-warning" type="button" data-ui-toggle="modal" th:data-ui-target="'#elevate-' + ${card.crate.id}">Elevate</button>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-ui-toggle="modal" th:data-ui-target="'#responsible-' + ${card.crate.id}">Reassign</button>
             <button class="btn btn-sm btn-outline-secondary" type="button" th:disabled="${card.crate.status.name() == 'PURGING'}" th:attr="data-crate-id=${card.crate.id},data-crate-name=${card.crate.name},data-crate-description=${card.crate.description}" @click="$dispatch('duplicate-crate', { id: $el.dataset.crateId, name: $el.dataset.crateName, description: $el.dataset.crateDescription })">Duplicate</button>
             <button class="btn btn-sm btn-outline-danger" type="button" @click="show()" th:text="${card.crate.status.name() == 'PURGE_FAILED'} ? 'Retry deletion' : 'Delete'" th:disabled="${card.crate.status.name() == 'PURGING'}">Delete</button>
             <div class="modal text-start" :class="{ show: open }" role="dialog" aria-modal="true" @keydown.escape.window="hide()" @click.self="hide()" x-cloak>
@@ -271,11 +270,11 @@
             </div>
           </td>
         </tr>
-        <tr th:if="${cards.empty}"><td colspan="7" class="empty-state">No crates in this installation.</td></tr></tbody>
+        <tr th:if="${cards.empty}"><td colspan="9" class="empty-state">No crates in this installation.</td></tr></tbody>
       </table></div>
 
       <div class="modal" id="duplicate-crate" :class="{ show: shown }" role="dialog" aria-modal="true" aria-labelledby="duplicate-crate-title" @keydown.escape.window="close()" @duplicate-crate.window="openFor($event.detail)" x-cloak
-          th:attr="x-data=|duplicateCrate({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, globalTrust: ${globalTrustAll} })|">
+          th:attr="x-data=|duplicateCrate({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, builtInStorage: ${allowBuiltInStorage}, builtInSearch: ${allowBuiltInSearch}, globalTrust: ${globalTrustAll} })|">
         <div class="modal-dialog modal-dialog-centered" :class="hasChoices &amp;&amp; 'modal-dialog--wide'">
           <form class="modal-content panel dialog" @submit.prevent="create()" novalidate>
             <div class="dialog-header"><div><h2 class="dialog-title" id="duplicate-crate-title">Duplicate crate</h2>
@@ -295,6 +294,20 @@
               <button type="submit" class="btn-primary" :disabled="!canCreate"><span x-text="creating ? 'Duplicating…' : 'Duplicate crate'">Duplicate crate</span></button></div>
           </form>
         </div>
+      </div>
+
+      <div class="modal fade" th:each="card:${cards}" th:id="'responsible-' + ${card.crate.id}" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered"><form class="modal-content panel" method="post" th:action="@{/admin/crates/{id}/responsible-user(id=${card.crate.id})}">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <div class="modal-header border-0"><h2 class="h5 modal-title">Responsible user</h2><button type="button" class="btn-close" data-ui-dismiss="modal" aria-label="Close"></button></div>
+          <div class="modal-body"><p class="text-secondary small">The role of this user sets the limits of <strong th:text="${card.crate.name}"></strong>, and the crate counts as one of theirs. This does not make them a member.</p>
+            <label class="form-label" th:for="'responsible-user-' + ${card.crate.id}">User</label>
+            <select class="form-select" th:id="'responsible-user-' + ${card.crate.id}" name="userId" required>
+              <option value="" th:if="${card.crate.responsibleUserId == null}">Select a user</option>
+              <option th:each="user:${users}" th:value="${user.id}" th:text="${user.email}" th:selected="${user.id == card.crate.responsibleUserId}"></option>
+            </select></div>
+          <div class="modal-footer border-0"><button type="button" class="btn btn-outline-secondary" data-ui-dismiss="modal">Cancel</button><button class="btn btn-primary">Save</button></div>
+        </form></div>
       </div>
 
       <div class="modal fade" th:each="card:${cards}" th:id="'elevate-' + ${card.crate.id}" tabindex="-1" aria-hidden="true">

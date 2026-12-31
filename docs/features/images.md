@@ -30,9 +30,8 @@ The same fields are available through `PUT /api/v1/crates/{crateId}/settings/rag
 Changes apply to the next ingestion run. Switching image handling off does not remove image
 entries that are already indexed; they disappear when the documents are ingested again.
 
-An administrator can forbid vision descriptions for the whole installation under
-**Policies → Model policy** (see [Administration](../operations/administration.md#model-policy)).
-With that switch off, **Describe images** cannot be turned on.
+An administrator can forbid **Image descriptions** in a [role](../operations/roles.md). **Describe images** can then not be
+turned on in the crates of its users, and no more images are described in crates that already use it.
 
 ## Two stages
 
@@ -131,7 +130,7 @@ checkout is gone after the run. Describe them by letting the image file itself b
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Descriptions never appear | Descriptions are off, an administrator forbade them, or no vision-capable model is configured | Check **Settings → Images** and the model policy |
+| Descriptions never appear | Descriptions are off, an administrator forbade them, or no vision-capable model is configured | Check **Settings → Images** and the role of the crate's responsible user |
 | An important figure is missing | The filter judged it an icon, logo or tracking pixel by size or name | Inspect the skipped list for its reason |
 | Images from a repository are not described | The checkout is gone after the run, so referenced images cannot be fetched | Import the image files themselves, for example include `docs/img/**` |
 | Many `failed` description outcomes | The model rejects images, the format is unsupported, or the endpoint times out | Check the model, and the `contextcrate_images_descriptions_total` metric |

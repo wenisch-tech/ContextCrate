@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My limits · ContextCrate</title>
+  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
+<body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('My limits')}"></header><main class="page">
+  <div class="mb-4"><p class="eyebrow">ACCOUNT</p><h1 class="display-6 fw-semibold">My limits</h1>
+    <p class="text-secondary" th:if="${limits.unrestricted()}">You are an administrator and have no limits.</p>
+    <p class="text-secondary" th:unless="${limits.unrestricted()}">What your <th:block th:text="${limits.roles().size() == 1 ? 'role' : 'roles'}"></th:block> <strong th:text="${#strings.listJoin(limits.roles(), ', ')}"></strong> <th:block th:text="${limits.roles().size() == 1 ? 'allows' : 'allow'}"></th:block>. In a crate someone else is responsible for, their role sets the limits of the crate.</p></div>
+
+  <th:block th:replace="~{:: view(false)}"></th:block>
+</main>
+<th:block th:remove="all"><th:block th:fragment="view(sources)">
+  <div class="card panel table-responsive mb-4"><table class="table align-middle mb-0">
+    <thead><tr><th>Limit</th><th>Used</th><th>Maximum</th><th th:if="${sources}">From role</th></tr></thead>
+    <tbody><tr th:each="row:${limits.limits()}"><td th:text="${row.label()}"></td><td th:text="${row.usedText() == null ? '–' : row.usedText()}"></td><td th:text="${row.valueText()}"></td>
+      <td class="small text-secondary" th:if="${sources}" th:text="${#strings.listJoin(row.setBy(), ', ')}"></td></tr></tbody></table></div>
+  <div class="card panel table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Permission</th><th>Allowed</th><th th:if="${sources}">From role</th></tr></thead>
+    <tbody><tr th:each="row:${limits.permissions()}"><td th:text="${row.label()}"></td><td><span class="badge" th:classappend="${row.allowed()} ? 'text-bg-success' : 'text-bg-secondary'" th:text="${row.allowed()} ? 'Yes' : 'No'"></span></td>
+      <td class="small text-secondary" th:if="${sources}" th:text="${#strings.listJoin(row.grantedBy(), ', ')}"></td></tr>
+      <tr><td>Shared models</td><td th:text="${limits.sharedModels().name() == 'ALL' ? 'All available' : (limits.sharedModels().name() == 'NONE' ? 'None' : 'Selected ones')}"></td><td th:if="${sources}"></td></tr>
+      <tr><td>Source types</td><td th:text="${limits.allSourceTypes() ? 'All' : (limits.sourceTypes().empty ? 'None' : #strings.listJoin(limits.sourceTypes(), ', '))}"></td><td th:if="${sources}"></td></tr></tbody></table></div>
+</th:block></th:block>
+</body></html>

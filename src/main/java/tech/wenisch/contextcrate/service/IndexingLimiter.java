@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntSupplier;
 import java.util.function.ToIntFunction;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,8 @@ import tech.wenisch.contextcrate.embedding.EmbeddingProvider;
 
 /**
  * Caps how many model requests the indexing of one crate runs at the same time, across embeddings, image
- * descriptions and chat-model calls, per application instance. Answering and search queries do not go through here.
+ * descriptions and chat-model calls, per application instance. A second gate, always entered after the one of the crate,
+ * caps the requests of all crates one user is responsible for. Answering and search queries do not go through here.
  *
  * <p>Wrap only the model request itself: a call that waits for a permit while it holds one can deadlock.
  */
@@ -47,6 +49,12 @@ public class IndexingLimiter {
 
   private final ToIntFunction<UUID> limit;
   private final ConcurrentHashMap<UUID, Gate> gates = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<UUID, Gate> userGates = new ConcurrentHashMap<>();
+
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @Autowired(required = false)
+  void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
 
   @Autowired
   public IndexingLimiter(RagSettingsService settings) {
@@ -75,8 +83,26 @@ public class IndexingLimiter {
    */
   public Permit acquire(UUID crateId) {
     if (crateId == null) return () -> {};
-    Gate gate = gates.computeIfAbsent(crateId, ignored -> new Gate());
-    await(crateId, gate);
+    Permit crate = enter(gates, crateId, () -> limit.applyAsInt(crateId));
+    UUID user = permissions == null ? null : permissions.responsibleUser(crateId);
+    if (user == null) return crate;
+    try {
+      Permit all = enter(userGates, user, () -> {
+        long max = permissions.forUser(user).limit(tech.wenisch.contextcrate.role.Limit.PARALLEL_INDEXING);
+        return max == 0 ? Integer.MAX_VALUE : (int) Math.min(max, Integer.MAX_VALUE);
+      });
+      return () -> {
+        try { all.close(); } finally { crate.close(); }
+      };
+    } catch (RuntimeException | Error e) {
+      crate.close();
+      throw e;
+    }
+  }
+
+  private static Permit enter(ConcurrentHashMap<UUID, Gate> gates, UUID key, IntSupplier limit) {
+    Gate gate = gates.computeIfAbsent(key, ignored -> new Gate());
+    await(limit, gate);
     return () -> {
       gate.lock.lock();
       try {
@@ -88,12 +114,12 @@ public class IndexingLimiter {
     };
   }
 
-  private void await(UUID crateId, Gate gate) {
+  private static void await(IntSupplier limit, Gate gate) {
     try {
       while (true) {
         // Read outside the lock (it is a database query) and again after every wait, so that a change of the setting
         // reaches an ingestion that is already running.
-        int max = Math.max(1, limit.applyAsInt(crateId));
+        int max = Math.max(1, limit.getAsInt());
         gate.lock.lockInterruptibly();
         try {
           if (gate.running < max) {

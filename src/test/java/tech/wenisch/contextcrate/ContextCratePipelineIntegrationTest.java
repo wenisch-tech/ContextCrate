@@ -119,6 +119,33 @@ class ContextCratePipelineIntegrationTest {
         CrateIds.LEGACY, "deterministic", 10, null, "chunk"));
     assertThat(hits.hits()).isNotEmpty();
     assertThat(hits.hits()).allMatch(h -> h.kind().equals("chunk") && h.snippet().contains("deterministic"));
+
+    // The same content again takes no more storage: a scheduled job must not fill a user's quota.
+    long stored = storage();
+    assertThat(stored).isPositive();
+    awaitStatus(jdbc.queryForObject("select id from ingestion_run where ingestion_job_id = ?", UUID.class, job.getId()));
+    var again = ingestion.start(CrateIds.LEGACY, source.getId(), job.getId());
+    awaitStatus(again.getId());
+    assertThat(jdbc.queryForObject("select count(*) from acquisition_record where run_id = ? and outcome = 'SUCCEEDED'", Long.class, again.getId())).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select count(*) from acquisition_record where run_id = ? and artifact_key is not null", Long.class, again.getId())).isZero();
+    assertThat(storage()).isEqualTo(stored);
+    assertThat(documents.count()).isEqualTo(2);
+  }
+
+  @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+  private long storage() {
+    return jdbc.queryForObject("select bytes from crate_storage_usage where crate_id = ?", Long.class, CrateIds.LEGACY);
+  }
+
+  private void awaitStatus(UUID run) throws InterruptedException {
+    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+    String status = "";
+    while (System.nanoTime() < deadline && !"COMPLETED".equals(status)) {
+      Thread.sleep(100);
+      status = jdbc.queryForObject("select status from ingestion_run where id = ?", String.class, run);
+    }
+    assertThat(status).isEqualTo("COMPLETED");
   }
 
   private static void reply(com.sun.net.httpserver.HttpExchange exchange, int status, String body)

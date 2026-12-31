@@ -405,6 +405,8 @@ public class AnswerService {
   }
   private Result unavailable(Prepared prepared,String answer,String message) { log.warn("{}; returning answer with not-verified warning. crateId={}",message,prepared.crateId());return new Result(unavailableWarning(answer),"unavailable"); }
   private Result unavailable(Prepared prepared,String answer,String message,Exception e) { log.warn("{}; returning answer with not-verified warning. crateId={}",message,prepared.crateId(),e);return new Result(unavailableWarning(answer),"unavailable"); }
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+  @org.springframework.beans.factory.annotation.Autowired(required = false) public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions){this.permissions=permissions;}
   /**
    * The prompt layers on top of the built-in rules: the administrator's installation-wide prompt, and the crate's own prompt
    * only while the administrator allows crate system prompts. The prompts are read when the answer is prepared.
@@ -413,7 +415,7 @@ public class AnswerService {
     if(systemSettings==null)return SystemPrompts.Layers.NONE;
     var system=systemSettings.current();
     String installation=SystemPrompts.clean(system.getGlobalSystemPrompt());
-    String crate=system.isAllowCrateSystemPrompts()?SystemPrompts.clean(policy.getSystemPrompt()):null;
+    String crate=permissions==null||permissions.forCrate(crateId).allows(tech.wenisch.contextcrate.role.Permission.SYSTEM_PROMPTS)?SystemPrompts.clean(policy.getSystemPrompt()):null;
     if(installation!=null)metrics.count("answer.system_prompt",crateId,"layer","installation");
     if(crate!=null)metrics.count("answer.system_prompt",crateId,"layer","crate");
     return new SystemPrompts.Layers(installation,crate);

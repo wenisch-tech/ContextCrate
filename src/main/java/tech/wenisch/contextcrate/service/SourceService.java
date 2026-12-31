@@ -47,12 +47,18 @@ public class SourceService {
     this.crates = crates;
   }
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
   @Transactional
   public Source create(UUID crateId, String name, String description, ConnectorType type,
       SourceConfiguration config) {
     if (type.internal()) throw new IllegalArgumentException("connector type " + type + " is internal");
     if (crates != null && crates.findById(crateId).map(crate -> crate.getKind() == Crate.Kind.MEMORY).orElse(false))
       throw new IllegalStateException("A memory crate has no document sources");
+    requireRoom(crateId, type);
     validate(type, config);
     checkEndpoint(config);
     Source value = sources.save(new Source(UUID.randomUUID(), crateId, name, description, type,
@@ -60,6 +66,15 @@ public class SourceService {
     audits.save(new AuditLog(crateId, actor(), "SOURCE_CREATED", value.getId().toString(),
         "Created " + type + " source " + name));
     return value;
+  }
+
+  private void requireRoom(UUID crateId, ConnectorType type) {
+    if (permissions == null) return;
+    var allowed = permissions.forCrate(crateId);
+    if (!allowed.allowsConnector(type)) throw tech.wenisch.contextcrate.role.LimitExceededException.notAllowed("Your role does not allow sources of the type " + type);
+    if (allowed.limit(tech.wenisch.contextcrate.role.Limit.SOURCES) == 0) return;
+    permissions.lockCrate(crateId);
+    allowed.requireRoom(tech.wenisch.contextcrate.role.Limit.SOURCES, list(crateId).size());
   }
 
   @Transactional

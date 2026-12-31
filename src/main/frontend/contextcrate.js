@@ -409,9 +409,11 @@ const SEARCH_BACKENDS = {
 // Used by the creation wizard; the administrator's "Duplicate crate" dialog is the same form with another target.
 const crateForm = (config = {}) => ({
   allowStorage: !!config.allowStorage, allowSearch: !!config.allowSearch, allowUnsafe: !!config.allowUnsafe, globalTrust: !!config.globalTrust, searchBackends: SEARCH_BACKENDS,
+  // A role can also rule out the installation's own storage or search; then only the user's own is left.
+  builtInStorage: config.builtInStorage !== false, builtInSearch: config.builtInSearch !== false,
   name: '', description: '', kind: 'DOCUMENT',
-  storage: { mode: 'GLOBAL', endpoint: '', region: 'us-east-1', bucket: '', prefix: '', accessKey: '', secretKey: '', pathStyle: true, trust: false },
-  search: { mode: 'GLOBAL', backend: 'elasticsearch', endpoint: '', apiKey: '', username: '', password: '', prefix: '', trust: false },
+  storage: { mode: config.builtInStorage === false ? 'S3' : 'GLOBAL', endpoint: '', region: 'us-east-1', bucket: '', prefix: '', accessKey: '', secretKey: '', pathStyle: true, trust: false },
+  search: { mode: config.builtInSearch === false ? 'CUSTOM' : 'GLOBAL', backend: 'elasticsearch', endpoint: '', apiKey: '', username: '', password: '', prefix: '', trust: false },
   tests: { storage: null, searchBackend: null }, testing: { storage: false, searchBackend: false },
   failure: { storage: '', searchBackend: '' }, creating: false, formError: '',
   endpoint() { return '/api/v1/crates'; },
@@ -517,8 +519,8 @@ Alpine.data('crateWizard', (config = {}) => {
     blocker() {
       if (this.step !== 'backends' && this.step !== 'review') return '';
       if (!this.name.trim()) return 'The crate still needs a name.';
-      if (this.storage.mode === 'S3' && !this.storageReady) return 'Enter bucket, access key and secret key, or use the installation storage.';
-      if (this.search.mode === 'CUSTOM' && !this.searchReady) return 'Complete the search backend, or use the installation default.';
+      if (this.storage.mode === 'S3' && !this.storageReady) return `Enter bucket, access key and secret key${this.builtInStorage ? ', or use the installation storage' : ''}.`;
+      if (this.search.mode === 'CUSTOM' && !this.searchReady) return `Complete the search backend${this.builtInSearch ? ', or use the installation default' : ''}.`;
       if (this.search.mode === 'CUSTOM' && !this.prefixValid) return 'Correct the prefix to continue.';
       return '';
     },
@@ -536,6 +538,21 @@ Alpine.data('crateWizard', (config = {}) => {
   });
 });
 Alpine.data('createCrate', crateForm);
+
+// The role editor: shows which numbers matter for the switches that are on. The values come from the rendered form.
+Alpine.data('roleForm', () => ({
+  permissions: [], modelAccess: 'ALL', connectorAccess: 'ALL',
+  init() {
+    const checked = name => [...this.$root.querySelectorAll(`input[name="${name}"]:checked`)].map(input => input.value);
+    this.permissions = checked('permissions');
+    this.modelAccess = checked('modelAccess')[0] || 'NONE';
+    this.connectorAccess = checked('connectorAccess')[0] || 'ALL';
+  },
+  get storeMissing() {
+    const any = (...names) => names.some(name => this.permissions.includes(name));
+    return any('CREATE_CRATES') && !(any('BUILT_IN_STORAGE', 'CUSTOM_STORAGE') && any('BUILT_IN_SEARCH', 'CUSTOM_SEARCH'));
+  }
+}));
 
 // Duplicates a crate (administrators): one shared dialog on the admin page, opened per crate by a window event.
 Alpine.data('duplicateCrate', (config = {}) => {
@@ -622,6 +639,8 @@ document.addEventListener('click', event => {
     history.replaceState(null, '', tab.dataset.uiTarget);
   }
 });
+// A link such as /admin#roles opens that tab.
+if (/^#[a-z][\w-]*$/.test(location.hash)) document.querySelector(`[data-ui-toggle="pill"][data-ui-target="${location.hash}"]`)?.click();
 document.addEventListener('click', event => {
   if (event.target.classList.contains('modal')) event.target.classList.remove('show');
 });

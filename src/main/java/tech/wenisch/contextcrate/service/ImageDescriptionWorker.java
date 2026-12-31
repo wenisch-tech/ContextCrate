@@ -82,7 +82,7 @@ public class ImageDescriptionWorker {
     try (var ignored = CrateContext.use(image.getCrateId())) {
       RagSettings settings = rag.current(image.getCrateId());
       if (!settings.isImageIndexingEnabled() || !settings.isImageDescriptionEnabled()
-          || !providers.allowVisionDescriptions()) {
+          || !providers.allowVisionDescriptions(image.getCrateId())) {
         finish(image, "skipped", () -> image.skip("image descriptions are disabled"));
         return;
       }

@@ -12,6 +12,11 @@ public class SearchApiController {
   private final SearchIndex index;
   private final CrateAccessService access;
 
+  private tech.wenisch.contextcrate.role.UsageGuard usage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setUsage(tech.wenisch.contextcrate.role.UsageGuard usage) { this.usage = usage; }
+
   public SearchApiController(SearchIndex index, CrateAccessService access) {
     this.index = index;
     this.access = access;
@@ -27,6 +32,8 @@ public class SearchApiController {
       @RequestParam(required = false) String mode)
       throws Exception {
     access.require(crateId, CrateMember.Role.VIEWER);
-    return index.search(new SearchIndex.SearchRequest(crateId, query, limit, runId, kind, mode));
+    try (var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crateId)) {
+      return index.search(new SearchIndex.SearchRequest(crateId, query, limit, runId, kind, mode));
+    }
   }
 }

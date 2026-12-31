@@ -39,6 +39,15 @@ public class EvaluationSettingsService {
     this.settings = settings; this.sharedModels = sharedModels;
   }
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
+  private tech.wenisch.contextcrate.role.EffectivePermissions allowed(UUID crateId) {
+    return permissions == null ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : permissions.forCrate(crateId);
+  }
+
   /** Gives access to the administrator's model policy ("custom endpoints" switch). */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setPolicy(tech.wenisch.contextcrate.config.RuntimeProviderSettings policy) { this.policy = policy; }
@@ -61,6 +70,7 @@ public class EvaluationSettingsService {
     if (retentionDays < 1 || retentionDays > MAX_RETENTION_DAYS)
       throw new IllegalArgumentException("retention must be between 1 and 365 days");
     var value = settings.findById(crateId).orElseGet(() -> new EvaluationSettings(crateId));
+    if (enabled && !value.isEnabled()) allowed(crateId).require(tech.wenisch.contextcrate.role.Permission.EVALUATION);
     value.update(enabled, samplingRate, topK, poolSize, context, faithfulness, answerRelevance, completeness, logQuestions, retentionDays);
     return settings.save(value);
   }
@@ -81,9 +91,10 @@ public class EvaluationSettingsService {
       if (model == null || model.isBlank()) throw new IllegalArgumentException("judge model identifier is required");
     }
     var value = settings.findById(crateId).orElseGet(() -> new EvaluationSettings(crateId));
+    if (sharedModelId != null && policy != null) policy.requireSelectable(crateId, SharedModel.Kind.JUDGE, sharedModelId, value.getJudgeSharedModelId());
     // Same rule as for the answer model: when the administrator disables custom endpoints, owners may
     // only choose shared models. Keeping the endpoint that is already stored stays possible.
-    if (sharedModelId == null && policy != null && !policy.allowCustomEndpoints() && (blank(baseUrl) != null || blank(model) != null || (apiKey != null && !apiKey.isBlank()))) {
+    if (sharedModelId == null && policy != null && !policy.allowCustomEndpoints(crateId) && (blank(baseUrl) != null || blank(model) != null || (apiKey != null && !apiKey.isBlank()))) {
       boolean unchanged = java.util.Objects.equals(blank(baseUrl), value.getJudgeBaseUrl()) && java.util.Objects.equals(blank(model), value.getJudgeModel())
           && (apiKey == null || apiKey.isBlank());
       if (!unchanged) throw new IllegalArgumentException("Custom endpoints are disabled by the administrator; choose a shared model instead");

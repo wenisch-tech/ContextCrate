@@ -39,6 +39,9 @@ spec:
             - { name: CONTEXTCRATE_ANSWERING_OPENAI_COMPATIBLE_MODEL, value: {{ $.Values.answering.openaiCompatible.model | quote }} }
             - { name: CONTEXTCRATE_SECURITY_OIDC_ENABLED, value: {{ $.Values.security.oidc.enabled | quote }} }
             - { name: CONTEXTCRATE_SECURITY_OIDC_TRUST_ALL_CERTIFICATES, value: {{ $.Values.security.oidc.trustAllCertificates | quote }} }
+            {{- with $.Values.security.oidc.additionalRoleClaims }}
+            - { name: CONTEXTCRATE_SECURITY_OIDC_ADDITIONAL_ROLE_CLAIMS, value: {{ . | quote }} }
+            {{- end }}
             - { name: CONTEXTCRATE_TLS_TRUST_ALL_CERTIFICATES, value: {{ $.Values.tls.trustAllCertificates | quote }} }
             {{- if $.Values.embeddings.openaiCompatible.apiKeySecret }}
             - name: CONTEXTCRATE_EMBEDDINGS_OPENAI_COMPATIBLE_API_KEY

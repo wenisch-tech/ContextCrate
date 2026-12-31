@@ -28,6 +28,24 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     this.metrics = metrics;
   }
 
+  private tech.wenisch.contextcrate.repository.AppUserRepository users;
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAccounts(tech.wenisch.contextcrate.repository.AppUserRepository users,
+      tech.wenisch.contextcrate.role.PermissionService permissions) {
+    this.users = users;
+    this.permissions = permissions;
+  }
+
+  /** A key ends with its user's account, and works only while the role allows keys of its type. */
+  private boolean usable(tech.wenisch.contextcrate.domain.ApiKey key) {
+    if (permissions == null) return true;
+    if (key.getUserId() == null) return permissions.forCrate(key.getCrateId()).allows(tech.wenisch.contextcrate.role.Permission.CRATE_API_KEYS);
+    return users.findById(key.getUserId()).filter(tech.wenisch.contextcrate.domain.AppUser::isEnabled)
+        .filter(user -> permissions.forUser(user).allows(tech.wenisch.contextcrate.role.Permission.PERSONAL_API_KEYS)).isPresent();
+  }
+
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -36,7 +54,9 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
       String hash = Hashing.sha256(token);
       var found = keys.findByKeyHashAndRevokedFalse(hash);
-      if (found != null && found.isPresent()) {
+      if (found != null && found.isPresent() && !usable(found.get())) {
+        metrics.countGlobal("apikey.auth", "result", "blocked", "key_type", String.valueOf(found.get().getKeyType()));
+      } else if (found != null && found.isPresent()) {
         var key = found.get();
         String type = key.getKeyType() == null ? "UNKNOWN" : key.getKeyType().name();
         metrics.countGlobal("apikey.auth", "result", "ok", "key_type", type);

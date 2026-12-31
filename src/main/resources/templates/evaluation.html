@@ -67,7 +67,7 @@
     <h2 class="h5">Settings</h2>
     <form class="card panel p-4" method="post" th:action="@{/crates/{id}/evaluation/settings(id=${crate.id})}">
       <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-      <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="enabled" name="enabled" value="true" th:checked="${settings.enabled}"><label class="form-check-label" for="enabled"><strong>Evaluate answers of this crate</strong> — runs in the background after the answer has been delivered and never slows it down.</label></div>
+      <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="enabled" name="enabled" value="true" th:checked="${settings.enabled}" th:disabled="${!allowEvaluation}"><label class="form-check-label" for="enabled"><strong>Evaluate answers of this crate</strong> — runs in the background after the answer has been delivered and never slows it down.<span class="text-warn-500" th:if="${!allowEvaluation}"> The role of the user responsible for this crate does not allow evaluation.</span></label></div>
       <div class="row g-3">
         <div class="col-md-3"><label class="form-label" for="samplingRate">Sampling rate</label><input class="form-control" id="samplingRate" type="number" name="samplingRate" min="0.01" max="1" step="0.01" th:value="${settings.samplingRate}"><div class="form-text">Share of answers that are evaluated (0.01 to 1).</div></div>
         <div class="col-md-3"><label class="form-label" for="topK">K</label><input class="form-control" id="topK" type="number" name="topK" min="1" max="20" th:value="${settings.topK}"><div class="form-text">Chunks judged for the ranking metrics.</div></div>

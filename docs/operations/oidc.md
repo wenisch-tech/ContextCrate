@@ -94,12 +94,38 @@ security:
 ## Global administrator mapping
 
 Create a Keycloak role named exactly `ContextCrate_Admin` and assign it to a user. ContextCrate
-reads realm roles, client roles, and a top-level `roles` claim on every login. A user holding that
-role is synchronized to ContextCrate's global `ADMIN` role and active session; without it the user
-is synchronized to `USER` on their next login.
+reads realm roles, client roles, and the top-level `roles` and `groups` claims on every login. A user holding that
+role becomes a global `ADMIN`. When a later login comes without the role,
+ContextCrate takes the administrator role away again, with two exceptions: administrators appointed in **Administration → Users** keep it, and so
+does the last enabled administrator.
+
+Administrators from before version 3.0 count as appointed in ContextCrate, because the origin of their role was not recorded. If Keycloak should
+manage one of them, use **Revoke admin** once; the next login with the role makes them an administrator again.
 
 Global administrators still need a crate membership, or a temporary audited administrator
 elevation, to read or modify crate content. This preserves ContextCrate's crate isolation model.
+
+## Roles from the identity provider
+
+[ContextCrate roles](roles.md) can be assigned automatically. In **Administration → Roles**, open a role and enter the names of
+roles or groups under **Assign from the identity provider**, one per line. The complete name has to match. Upper and lower case and
+Keycloak's leading `/` of a group do not matter.
+
+ContextCrate compares them with the signed ID token at every login. It reads the claims `roles` and `groups`, and Keycloak's
+realm and client roles. For groups in Keycloak, add a **Group Membership** mapper with the claim name `groups` and *Add to ID token* to the client.
+
+If your provider uses another claim, name it in `contextcrate.security.oidc.additional-role-claims`, comma-separated, or as an environment
+variable. A dot leads into a nested claim:
+
+```bash
+CONTEXTCRATE_SECURITY_OIDC_ADDITIONAL_ROLE_CLAIMS=https://example.com/teams,org.unit
+```
+
+With the Helm chart, set `security.oidc.additionalRoleClaims`.
+
+A role that no longer matches is taken away at the next login. Manually assigned roles stay.
+
+Users disabled in ContextCrate cannot sign in through OIDC.
 
 ## Kubernetes deployment
 

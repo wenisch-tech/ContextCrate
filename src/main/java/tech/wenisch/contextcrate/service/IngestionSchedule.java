@@ -1,5 +1,7 @@
 package tech.wenisch.contextcrate.service;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import org.springframework.scheduling.support.CronExpression;
 
@@ -18,6 +20,22 @@ public final class IngestionSchedule {
     } catch (IllegalArgumentException e) {
       throw new IllegalArgumentException("Invalid five-field cron expression: " + expression, e);
     }
+  }
+
+  /** The shortest time between two occurrences, looking at the next ones only; a schedule such as {@code 0,5 7 * * *} is irregular. */
+  public static Duration shortestInterval(String expression) {
+    CronExpression cron = parse(expression);
+    // Without a time zone: a change to daylight-saving time is not a shorter interval.
+    LocalDateTime previous = cron.next(LocalDateTime.now());
+    Duration shortest = Duration.ofDays(3650);
+    for (int i = 0; previous != null && i < 1500; i++) {
+      LocalDateTime next = cron.next(previous);
+      if (next == null) break;
+      Duration gap = Duration.between(previous, next);
+      if (gap.compareTo(shortest) < 0) shortest = gap;
+      previous = next;
+    }
+    return shortest;
   }
 
   public static boolean matches(String expression, ZonedDateTime time) {

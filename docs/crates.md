@@ -25,13 +25,7 @@ Repository and service methods must receive the crate explicitly. Controllers au
 
 ## Creation
 
-The global administrator selects one creation policy:
-
-| Mode | Behavior |
-|---|---|
-| `EVERYONE` | Every active user may create crates and becomes Owner. This is the default. |
-| `ADMINS_ONLY` | Only installation administrators may create crates. |
-| `ENTITLED_USERS` | Administrators grant creation permission per account. |
+Who may create crates, how many, and with which stores and models is part of the user's [role](operations/roles.md). By default every user may create crates without a limit. The creator becomes Owner and is **responsible** for the crate: the limits of their role apply to it. Administrators can move that to another user.
 
 Users without a membership see crate onboarding when creation is allowed. Otherwise, ContextCrate explains that an administrator must assign a crate.
 
@@ -51,7 +45,7 @@ stateDiagram-v2
 
 ## Duplicating a crate
 
-Global administrators can copy a crate under **Administration → Crates → Duplicate** (`POST /api/v1/crates/{crateId}/duplicate`), for example to compare settings in a second crate. The dialog asks for a new name and for the storage and search backend, like the create dialog (including the administrator policy for dedicated backends).
+Global administrators can copy a crate under **Administration → Crates → Duplicate** (`POST /api/v1/crates/{crateId}/duplicate`), for example to compare settings in a second crate. The dialog asks for a new name and for the storage and search backend, like the create dialog.
 
 Copied: sources, ingestion jobs (enabled state, schedule, Git tokens, crawler logins), extraction rules and the retrieval, answering, provider and evaluation settings including system prompt and API keys. The copy happens on the server; no secret is sent to the browser.
 Not copied: documents, runs, the search index, members and API keys. The new crate is owned by the administrator who made it and starts empty. Jobs stay enabled and scheduled as in the original, so the copy starts ingesting by itself; switch jobs off first if that is not wanted.
@@ -83,7 +77,7 @@ entered by the new owner, and imported documents are queued for indexing into a 
 - [Authorization](authorization.md): roles, administrators and API keys.
 - [Using ContextCrate](usage.md) and [Tutorials](tutorials.md): creating and working with crates.
 - [Export, import and recovery](backup-migration.md): moving crates between installations.
-- [Administration](operations/administration.md): the crate-creation policy.
+- [Roles and limits](operations/roles.md): who may create crates.
 
 ## Dedicated storage and search
 

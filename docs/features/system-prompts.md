@@ -41,12 +41,10 @@ Changes are recorded in the crate's audit log (that the prompt changed and how l
 
 ## For administrators
 
-Under **Administration → Policies → System prompts**:
+* **Crate system prompts** in a [role](../operations/roles.md) under **Administration → Roles** (off by default). It applies to the crates its users are responsible for. Turning it off keeps the prompts crate owners wrote, but they are no longer applied.
+* **Installation-wide system prompt** under **Administration → Policies → System prompts** (optional, up to 4,000 characters). It applies to every crate, always comes before a crate's own prompt, and crate owners can read it in their settings. Do not put secrets in it.
 
-* **Crate owners may add their own system prompt** (off by default). Turning it off keeps the prompts crate owners wrote, but they are no longer applied.
-* **Installation-wide system prompt** (optional, up to 4,000 characters). It applies to every crate, always comes before a crate's own prompt, and crate owners can read it in their settings. Do not put secrets in it.
-
-REST: `PUT /api/v1/admin/settings/system-prompts` with `{"allowCrateSystemPrompts": true, "globalSystemPrompt": "…"}`.
+REST: `PUT /api/v1/admin/settings/system-prompts` with `{"globalSystemPrompt": "…"}`.
 
 ## Where it applies
 

@@ -23,6 +23,15 @@ public class ApiKeyService {
     this.keys = keys;
   }
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
+  private tech.wenisch.contextcrate.role.EffectivePermissions allowed(UUID crateId) {
+    return permissions == null ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : permissions.forCrate(crateId);
+  }
+
   public List<ApiKey> personalKeys(UUID userId) {
     return keys.findByUserIdOrderByCreatedAtDesc(userId);
   }
@@ -32,10 +41,12 @@ public class ApiKeyService {
   }
 
   public CreatedKey createPersonal(UUID userId, String name) {
+    if (permissions != null) permissions.forUser(userId).require(tech.wenisch.contextcrate.role.Permission.PERSONAL_API_KEYS);
     return create(name, ApiKey.KeyType.PERSONAL, userId, null, null);
   }
 
   public CreatedKey createCrate(UUID crateId, String name, CrateMember.Role role) {
+    allowed(crateId).require(tech.wenisch.contextcrate.role.Permission.CRATE_API_KEYS);
     if (role == CrateMember.Role.OWNER)
       throw new IllegalArgumentException("Crate API keys may be Viewer or Editor");
     return create(name, ApiKey.KeyType.CRATE, null, crateId, role);

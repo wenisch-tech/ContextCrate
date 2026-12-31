@@ -77,6 +77,7 @@ class DocumentParserTest {
 
   @Test
   void changedGitContentCreatesNextVersionButUnchangedContentDoesNot() throws Exception {
+    when(documents.existsByAcquisitionId(any())).thenReturn(true); // one acquisition stands for every run here
     ObjectMapper mapper = new ObjectMapper();
     DocumentParser parser = new DocumentParser(acquisitions, runs, documents, chunks, items,
         artifacts, ingestion, new UrlPolicy(true), queue, extraction, mapper, providers);
@@ -124,6 +125,80 @@ class DocumentParserTest {
     assertThat(second.getVersionNumber()).isEqualTo(2);
     assertThat(second.getIdentityUri()).isEqualTo("docs/readme.md");
     assertThat(first.isCurrentVersion()).isFalse();
+  }
+
+  /** A Markdown file that was fetched; {@code current} is the stored version of the document, or null. */
+  private AcquisitionRecord fetched(UUID crateId, String text, NormalizedDocument current) throws Exception {
+    UUID runId = UUID.randomUUID(), acquisitionId = UUID.randomUUID();
+    var run = new IngestionRun(runId, crateId, UUID.randomUUID(), UUID.randomUUID(), "{}", "{}");
+    var acquisition = new AcquisitionRecord(acquisitionId, runId, UUID.randomUUID(), "docs/readme.md");
+    acquisition.assignCrate(crateId);
+    acquisition.success("git+https://example.com/repo.git@abc/docs/readme.md", 200, "text/markdown", "UTF-8", "copy.md", "sha", 100, 1);
+    when(acquisitions.findById(acquisitionId)).thenReturn(Optional.of(acquisition));
+    when(runs.findById(runId)).thenReturn(Optional.of(run));
+    when(ingestion.connector(run)).thenReturn(ConnectorType.GIT);
+    when(ingestion.jobConfiguration(run)).thenReturn(IngestionConfiguration.git(
+        new IngestionConfiguration.Git("", null, null, List.of("**"), List.of(), 100, 1000,
+            new CrawlConfiguration.Output(30, "", List.of(), 200, 20, "default"), false)));
+    when(artifacts.open("copy.md")).thenAnswer(call -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+    lenient().when(providers.effectiveEmbedding(crateId)).thenReturn(new RuntimeProviderSettings.Embedding(
+        true, "local", "model", "revision", "url", java.nio.file.Path.of("models"), null, null, null, null, 384, 8000));
+    lenient().when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    when(documents.findTopByCrateIdAndSourceIdAndIdentityUriOrderByVersionNumberDesc(any(), any(), anyString()))
+        .thenReturn(Optional.ofNullable(current));
+    return acquisition;
+  }
+
+  @Test
+  void theCopyOfAnUnchangedFileIsNotKept() throws Exception {
+    var parser = new DocumentParser(acquisitions, runs, documents, chunks, items,
+        artifacts, ingestion, new UrlPolicy(true), queue, extraction, new ObjectMapper(), providers);
+    UUID crateId = UUID.randomUUID();
+    String text = "# Product\n\nThe same document in every run.";
+    var first = fetched(crateId, text, null);
+    when(documents.existsByAcquisitionId(first.getId())).thenReturn(true);
+    parser.parse(new PipelinePayload(crateId, first.getRunId(), first.getId()));
+    var saved = ArgumentCaptor.forClass(NormalizedDocument.class);
+    verify(documents).save(saved.capture());
+    verify(artifacts, never()).delete(any());
+
+    var second = fetched(crateId, text, saved.getValue());
+    parser.parse(new PipelinePayload(crateId, second.getRunId(), second.getId()));
+    verify(artifacts).delete("copy.md");
+    assertThat(second.getArtifactKey()).isNull();
+
+    // The queue may deliver the message again; the file is gone by then.
+    parser.parse(new PipelinePayload(crateId, second.getRunId(), second.getId()));
+    verify(documents, times(1)).save(any());
+  }
+
+  @Test
+  void aNewDocumentBeyondTheLimitIsRefusedButANewVersionIsNot() throws Exception {
+    var parser = new DocumentParser(acquisitions, runs, documents, chunks, items,
+        artifacts, ingestion, new UrlPolicy(true), queue, extraction, new ObjectMapper(), providers);
+    var limited = tech.wenisch.contextcrate.role.TestPermissions.role("Small", java.util.Set.of(),
+        Map.of(tech.wenisch.contextcrate.role.Limit.DOCUMENTS, 3L));
+    parser.setPermissions(tech.wenisch.contextcrate.role.TestPermissions.service(
+        tech.wenisch.contextcrate.role.EffectivePermissions.merge(List.of(limited))));
+    UUID crateId = UUID.randomUUID();
+
+    lenient().when(documents.countByCrateIdAndCurrentVersionTrue(crateId)).thenReturn(3L);
+    var refused = fetched(crateId, "# One\n\nToo many documents.", null);
+    parser.parse(new PipelinePayload(crateId, refused.getRunId(), refused.getId()));
+    verify(documents, never()).save(any());
+    assertThat(refused.getErrorMessage()).contains("Documents per crate", "3");
+    assertThat(refused.getArtifactKey()).isNull();
+
+    lenient().when(documents.countByCrateIdAndCurrentVersionTrue(crateId)).thenReturn(2L);
+    var accepted = fetched(crateId, "# One\n\nThe last one that fits.", null);
+    parser.parse(new PipelinePayload(crateId, accepted.getRunId(), accepted.getId()));
+    var saved = ArgumentCaptor.forClass(NormalizedDocument.class);
+    verify(documents).save(saved.capture());
+
+    lenient().when(documents.countByCrateIdAndCurrentVersionTrue(crateId)).thenReturn(3L);
+    var changed = fetched(crateId, "# One\n\nChanged while the crate is full.", saved.getValue());
+    parser.parse(new PipelinePayload(crateId, changed.getRunId(), changed.getId()));
+    verify(documents, times(3)).save(any());
   }
 
   @Test
@@ -216,6 +291,7 @@ class DocumentParserTest {
 
   @Test
   void changingSemanticChunkingRechunksUnchangedContentAndStandardDocumentsStayUntouched() throws Exception {
+    when(documents.existsByAcquisitionId(any())).thenReturn(true);
     DocumentParser parser = new DocumentParser(acquisitions, runs, documents, chunks, items,
         artifacts, ingestion, new UrlPolicy(true), queue, extraction, new ObjectMapper(), providers);
     var embeddings = mock(tech.wenisch.contextcrate.embedding.EmbeddingProvider.class);

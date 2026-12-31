@@ -17,6 +17,8 @@ public class Crate {
   @Enumerated(EnumType.STRING) @Column(nullable = false, length = 32) private Status status;
   @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16, updatable = false) private Kind kind = Kind.DOCUMENT;
   @Column(name = "created_by") private UUID createdBy;
+  /** The user whose role sets the limits of the crate; nobody means no limits. */
+  @Column(name = "responsible_user_id") private UUID responsibleUserId;
   @Column(name = "active_index_generation", nullable = false) private int activeIndexGeneration;
   @Column(name = "created_at", nullable = false) private Instant createdAt;
   @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -28,6 +30,7 @@ public class Crate {
     this.name = requireName(name);
     this.description = blankToNull(description);
     this.createdBy = createdBy;
+    this.responsibleUserId = createdBy;
     this.status = Status.ACTIVE;
     this.activeIndexGeneration = 1;
     this.createdAt = Instant.now();
@@ -81,6 +84,8 @@ public class Crate {
   public String getDescription() { return description; }
   public Status getStatus() { return status; }
   public UUID getCreatedBy() { return createdBy; }
+  public UUID getResponsibleUserId() { return responsibleUserId; }
+  public void responsibleUser(UUID userId) { responsibleUserId = java.util.Objects.requireNonNull(userId, "userId"); updatedAt = Instant.now(); }
   public int getActiveIndexGeneration() { return activeIndexGeneration; }
   public Instant getCreatedAt() { return createdAt; }
   public Instant getUpdatedAt() { return updatedAt; }

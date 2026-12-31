@@ -72,6 +72,11 @@ public class OpenAiChatCompletionsController {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setFeedback(tech.wenisch.contextcrate.feedback.FeedbackService feedback) { this.feedback = feedback; }
 
+  private tech.wenisch.contextcrate.role.UsageGuard usage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setUsage(tech.wenisch.contextcrate.role.UsageGuard usage) { this.usage = usage; }
+
   public OpenAiChatCompletionsController(
       AnswerService answers,
       CrateAccessService access,
@@ -92,13 +97,26 @@ public class OpenAiChatCompletionsController {
           .body(error("Answer generation is not configured for this crate.", "server_error"));
 
     reject(request);
+    var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crateId);
+    try {
+      return completions(crateId, request, ticket);
+    } catch (Exception e) {
+      ticket.close();
+      throw e;
+    }
+  }
+
+  /** @param ticket closed when the last byte is sent, also when the client left */
+  private ResponseEntity<?> completions(UUID crateId, ChatCompletionRequest request, tech.wenisch.contextcrate.role.UsageGuard.Ticket ticket)
+      throws Exception {
     if (hasTools(request)) {
       var rag = ragSettings.current(crateId);
       if (!rag.isAllowClientTools())
         throw new IllegalArgumentException(
             "tools are not supported by this crate; enable 'Allow client tools' in the crate's RAG settings");
-      return toolCompletions(crateId, request, rag.isAllowClientHistory());
+      return toolCompletions(crateId, request, rag.isAllowClientHistory(), ticket);
     }
+    ticket.countAnswer();
     var prepared = answers.prepare(toAnswerRequest(crateId, request));
     String id = "chatcmpl-" + UUID.randomUUID();
     String model = configuredModel(crateId);
@@ -107,6 +125,7 @@ public class OpenAiChatCompletionsController {
 
     if (!Boolean.TRUE.equals(request.stream())) {
       String text = answerText(prepared, feedbackBase);
+      ticket.close();
       return ResponseEntity.ok(completion(id, model, text, prepared));
     }
 
@@ -128,6 +147,7 @@ public class OpenAiChatCompletionsController {
             stream.send(error(failureMessage(e), "server_error"));
             stream.completeWithError(e);
           } finally {
+            ticket.close();
             stream.stop();
           }
         });
@@ -150,11 +170,16 @@ public class OpenAiChatCompletionsController {
    *
    * <p>Strict grounding's "no sources, no answer" shortcut does not apply here, since the model may still have a tool to call.
    */
-  private ResponseEntity<?> toolCompletions(UUID crateId, ChatCompletionRequest request, boolean allowHistory)
+  private ResponseEntity<?> toolCompletions(UUID crateId, ChatCompletionRequest request, boolean allowHistory,
+      tech.wenisch.contextcrate.role.UsageGuard.Ticket ticket)
       throws Exception {
     var answerRequest = toToolAnswerRequest(crateId, request, allowHistory, answers.maxHistoryMessages());
     var toolRequest = toToolRequest(request, allowHistory);
-    var prepared = turns.getOrPrepare(crateId, actor(), answerRequest, () -> answers.prepare(answerRequest));
+    var prepared = turns.getOrPrepare(crateId, actor(), answerRequest, () -> {
+      // The turns that report back tool results belong to the same answer.
+      ticket.countAnswer();
+      return answers.prepare(answerRequest);
+    });
     String id = "chatcmpl-" + UUID.randomUUID();
     String model = configuredModel(crateId);
     // Built here: the streamed answer is produced on another thread, where the request is no longer available.
@@ -162,6 +187,7 @@ public class OpenAiChatCompletionsController {
 
     if (!Boolean.TRUE.equals(request.stream())) {
       Turn turn = toolTurn(prepared, toolRequest, feedbackBase);
+      ticket.close();
       int prompt = estimateTokens(prepared);
       int completion = tokens(turn.text()) + turn.toolCalls().stream().mapToInt(c -> tokens(String.valueOf(c))).sum();
       return ResponseEntity.ok(
@@ -194,6 +220,7 @@ public class OpenAiChatCompletionsController {
             stream.send(error(failureMessage(e), "server_error"));
             stream.completeWithError(e);
           } finally {
+            ticket.close();
             stream.stop();
           }
         });
@@ -536,6 +563,13 @@ public class OpenAiChatCompletionsController {
   ResponseEntity<ErrorResponse> badRequest(IllegalArgumentException e) {
     return ResponseEntity.badRequest()
         .body(error(e.getMessage() == null ? "Invalid request" : e.getMessage(), "invalid_request_error"));
+  }
+
+  @ExceptionHandler(tech.wenisch.contextcrate.role.LimitExceededException.class)
+  ResponseEntity<ErrorResponse> refused(tech.wenisch.contextcrate.role.LimitExceededException e) {
+    var response = ResponseEntity.status(e.status()).contentType(MediaType.APPLICATION_JSON);
+    if (e.retryAfterSeconds() > 0) response.header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+    return response.body(error(e.getMessage(), e.status() == 429 ? "rate_limit_error" : "permission_error"));
   }
 
   /** The crate's answer model refused a tool request: say so, so it is not mistaken for a fault in ContextCrate. */

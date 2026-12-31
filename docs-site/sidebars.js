@@ -17,7 +17,7 @@ const sidebars = {
         },
         {
           type: 'category', label: 'Configure and secure', collapsed: true,
-          items: ['configuration', 'security', 'operations/oidc', 'operations/administration'],
+          items: ['configuration', 'security', 'operations/oidc', 'operations/administration', 'operations/roles'],
         },
         {
           type: 'category', label: 'Operate', collapsed: true,

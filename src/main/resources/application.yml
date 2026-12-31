@@ -141,6 +141,8 @@ contextcrate:
     oidc:
       enabled: ${CONTEXTCRATE_SECURITY_OIDC_ENABLED:false}
       trust-all-certificates: ${CONTEXTCRATE_SECURITY_OIDC_TRUST_ALL_CERTIFICATES:false}
+      # Further token claims with role or group names, comma-separated. roles, groups and Keycloak's roles are always read.
+      additional-role-claims: ${CONTEXTCRATE_SECURITY_OIDC_ADDITIONAL_ROLE_CLAIMS:}
   tls:
     trust-all-certificates: ${CONTEXTCRATE_TLS_TRUST_ALL_CERTIFICATES:false}
 server:

@@ -41,6 +41,19 @@ public class IngestionService {
     this.audits = audits;
   }
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
+  /** Only a schedule that is new or changed is checked, so that a role made stricter does not break editing a job. */
+  private void requireInterval(UUID crateId, IngestionJobMode mode, String cronExpression) {
+    if (permissions == null || mode != IngestionJobMode.SCHEDULED) return;
+    long minutes = permissions.forCrate(crateId).limit(tech.wenisch.contextcrate.role.Limit.SCHEDULE_MINUTES);
+    if (minutes > 0 && IngestionSchedule.shortestInterval(cronExpression).toMinutes() < minutes)
+      throw tech.wenisch.contextcrate.role.LimitExceededException.notAllowed("Your role requires at least " + minutes + " minutes between scheduled runs");
+  }
+
   @Transactional
   public IngestionJob create(UUID crateId, UUID sourceId, String name,
       IngestionConfiguration configuration) {
@@ -54,6 +67,7 @@ public class IngestionService {
     Source source = requireSource(crateId, sourceId);
     validate(source, configuration);
     validateSchedule(mode, cronExpression);
+    requireInterval(crateId, mode, cronExpression);
     IngestionJob job = new IngestionJob(UUID.randomUUID(), crateId, sourceId, name,
         jobCodec.write(configuration));
     job.update(name, job.getConfigurationJson(), true, mode, normalizedCron(mode, cronExpression));
@@ -81,6 +95,8 @@ public class IngestionService {
         jobCodec.read(job.getConfigurationJson(), source.getConnectorType()), configuration);
     validate(source, retained);
     validateSchedule(mode, cronExpression);
+    if (job.getMode() != mode || !Objects.equals(job.getCronExpression(), normalizedCron(mode, cronExpression)))
+      requireInterval(crateId, mode, cronExpression);
     job.update(name, jobCodec.write(retained), enabled, mode, normalizedCron(mode, cronExpression));
     return jobs.save(job);
   }
@@ -99,6 +115,7 @@ public class IngestionService {
     IngestionJob job = requireJob(crateId, sourceId, jobId);
     if (!source.isEnabled()) throw new IllegalStateException("Source is disabled");
     if (!job.isEnabled()) throw new IllegalStateException("Ingestion job is disabled");
+    if (permissions != null) permissions.requireStorage(crateId);
     ConnectorType type = source.getConnectorType();
     IngestionConfiguration config = jobCodec.read(job.getConfigurationJson(), type);
     validate(source, config);

@@ -37,11 +37,16 @@ public class SharedModelService {
   @Transactional(readOnly = true)
   public List<SharedModel> all() { return models.findAllByOrderByKindAscNameAsc(); }
 
-  /** Models of {@code kind} a crate owner may pick, plus the one the crate already uses (even if since withdrawn). */
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
+  /** Models of {@code kind} the crate may use, plus the one the crate already uses (even if since withdrawn). */
   @Transactional(readOnly = true)
-  public List<Option> options(SharedModel.Kind kind, UUID currentlySelected) {
+  public List<Option> options(UUID crateId, SharedModel.Kind kind, UUID currentlySelected) {
     List<Option> result = new ArrayList<>();
-    for (var m : models.findByKindAndAvailableToUsersTrueOrderByNameAsc(kind)) result.add(new Option(m.getId(), m.getName()));
+    var allowed = permissions == null ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : permissions.forCrate(crateId);
+    for (var m : models.findByKindAndAvailableToUsersTrueOrderByNameAsc(kind)) if (allowed.allowsModel(m.getId())) result.add(new Option(m.getId(), m.getName()));
     if (currentlySelected != null && result.stream().noneMatch(o -> o.id().equals(currentlySelected)))
       models.findById(currentlySelected).filter(m -> m.getKind() == kind)
           .ifPresent(m -> result.add(new Option(m.getId(), m.getName())));

@@ -19,14 +19,14 @@ public class AppUser {
   @Column(nullable = false, length = 32)
   private String role;
 
+  @Column(name = "admin_from_oidc", nullable = false)
+  private boolean adminFromOidc;
+
   @Column(name = "password_change_required", nullable = false)
   private boolean passwordChangeRequired;
 
   @Column(nullable = false)
   private boolean enabled;
-
-  @Column(name = "can_create_crates", nullable = false)
-  private boolean canCreateCrates;
 
   @Column(name = "onboarding_crate_creation_required", nullable = false)
   private boolean onboardingCrateCreationRequired;
@@ -47,7 +47,6 @@ public class AppUser {
     this.role = role;
     this.passwordChangeRequired = passwordChangeRequired;
     this.enabled = true;
-    this.canCreateCrates = false;
     this.createdAt = Instant.now();
   }
 
@@ -76,18 +75,10 @@ public class AppUser {
     return enabled;
   }
 
-  public boolean isCanCreateCrates() {
-    return canCreateCrates;
-  }
-
   public boolean isOnboardingCrateCreationRequired() { return onboardingCrateCreationRequired; }
 
   public Instant getCreatedAt() {
     return createdAt;
-  }
-
-  public void canCreateCrates(boolean value) {
-    canCreateCrates = value;
   }
 
   public void requireOnboardingCrateCreation() { onboardingCrateCreationRequired = true; }
@@ -109,8 +100,20 @@ public class AppUser {
     enabled = value;
   }
 
-  /** Updates the installation role asserted by the configured identity provider. */
+  /** Sets the installation role by an administrator's decision; the identity provider does not take it away. */
   public void role(String value) {
     role = value;
+    adminFromOidc = false;
+  }
+
+  /** True when the administrator role came from the identity provider, which may then also end it. */
+  @JsonIgnore
+  public boolean isAdminFromOidc() {
+    return adminFromOidc;
+  }
+
+  public void adminFromOidc() {
+    role = "ADMIN";
+    adminFromOidc = true;
   }
 }

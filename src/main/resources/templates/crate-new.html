@@ -6,7 +6,7 @@
 <div class="app-main"><header th:replace="~{fragments :: topbar('New crate')}"></header>
 <main class="ov">
 <div class="ov-wrap ov-page" th:with="choosable=${allowCustomStorage or allowCustomSearchBackend}"
-     th:attr="x-data=|crateWizard({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, globalTrust: ${globalTrustAll} })|">
+     th:attr="x-data=|crateWizard({ allowStorage: ${allowCustomStorage}, allowSearch: ${allowCustomSearchBackend}, allowUnsafe: ${allowUnsafeBackends}, builtInStorage: ${allowBuiltInStorage}, builtInSearch: ${allowBuiltInSearch}, globalTrust: ${globalTrustAll} })|">
   <nav class="ov-crumbs" aria-label="Breadcrumb" th:unless="${onboardingCrateCreationRequired}"><a href="/crates">Crates</a><span aria-hidden="true">/</span><span>New crate</span></nav>
   <div class="ov-phead">
     <div><h1>Create a crate</h1><p th:if="${onboardingCrateCreationRequired}">Create your first crate to continue.</p><p th:unless="${onboardingCrateCreationRequired}">A few short steps. Nothing is created until you confirm at the end.</p></div>
@@ -29,7 +29,7 @@
         <p class="ov-wiz-hint">This cannot be changed later.</p>
         <fieldset class="ov-kinds"><legend class="sr-only">Crate type</legend>
           <label><input type="radio" name="kind" value="DOCUMENT" x-model="kind" checked><span><i data-lucide="files" class="size-6"></i><b>RAG</b><small>You connect content and ContextCrate keeps it searchable: websites, Git repositories, S3 buckets and Nextcloud folders. Ask questions and get cited answers.</small></span></label>
-          <label><input type="radio" name="kind" value="MEMORY" x-model="kind"><span><i data-lucide="brain" class="size-6"></i><b>Agent Memory</b><small>An AI agent writes and recalls its own entries over MCP. There are no sources to connect and nothing is crawled.</small></span></label>
+          <label><input type="radio" name="kind" value="MEMORY" x-model="kind" th:disabled="${!allowMemoryCrates}"><span><i data-lucide="brain" class="size-6"></i><b>Agent Memory</b><small>An AI agent writes and recalls its own entries over MCP. There are no sources to connect and nothing is crawled.<strong th:if="${!allowMemoryCrates}"> Your role does not allow this type.</strong></small></span></label>
         </fieldset>
       </section>
 

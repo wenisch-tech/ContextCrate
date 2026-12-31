@@ -89,7 +89,7 @@ class EvaluationAdminTest {
   @Test
   void ownersMayOnlyUseSharedJudgesWhenCustomEndpointsAreForbidden() {
     var policy = mock(tech.wenisch.contextcrate.config.RuntimeProviderSettings.class);
-    when(policy.allowCustomEndpoints()).thenReturn(false);
+    when(policy.allowCustomEndpoints(any())).thenReturn(false);
     settings.setPolicy(policy);
     var judge = new SharedModel(SharedModel.Kind.JUDGE);
     when(sharedModels.findById(judge.getId())).thenReturn(Optional.of(judge));

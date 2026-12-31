@@ -1,6 +1,9 @@
 package tech.wenisch.contextcrate.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import java.io.ByteArrayInputStream;
@@ -28,7 +31,7 @@ class RoutingArtifactStoreTest {
   final RoutingArtifactStore store = new RoutingArtifactStore(List.of(global), repository);
 
   private CrateBackendSettings s3Row(UUID crate, String bucket) {
-    return new CrateBackendSettings(crate).s3(new CrateBackendSettings.S3Config("http://s3.example.test:9000", "eu-west-1", bucket, "docs", "key", "secret", true));
+    return new CrateBackendSettings(crate).s3(new CrateBackendSettings.S3Config("http://127.0.0.1:1", "eu-west-1", bucket, "docs", "key", "secret", true));
   }
 
   @Test
@@ -71,6 +74,29 @@ class RoutingArtifactStoreTest {
     store.invalidate(custom);
     when(repository.findById(custom)).thenReturn(Optional.of(s3Row(custom, "bucket-b")));
     assertThat(store.storeFor("crates/" + custom + "/a")).isNotSameAs(first);
+  }
+
+  @Test
+  void onlyTheBuiltInStorageIsLimited() throws IOException {
+    var permissions = mock(tech.wenisch.contextcrate.role.PermissionService.class);
+    var ledger = mock(tech.wenisch.contextcrate.role.StorageLedger.class);
+    when(permissions.remainingStorage(any())).thenReturn(0L);
+    when(permissions.storageFull(any())).thenReturn(tech.wenisch.contextcrate.role.LimitExceededException.quota("full"));
+    store.setAccounting(permissions, ledger);
+    when(repository.findById(plain)).thenReturn(Optional.empty());
+    when(repository.findById(custom)).thenReturn(Optional.of(s3Row(custom, "own")));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.put("crates/" + plain + "/a", new ByteArrayInputStream(new byte[1]), 10)).hasMessage("full");
+    assertThat(global.puts).isEmpty();
+    // Replacing a file needs only its own room.
+    when(ledger.length("crates/" + plain + "/a")).thenReturn(5L);
+    store.put("crates/" + plain + "/a", new ByteArrayInputStream(new byte[1]), 10);
+    verify(ledger).stored(eq(plain), eq("crates/" + plain + "/a"), anyLong());
+
+    // Nothing answers at the address of the own bucket: the write fails there, not at the limit.
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.put("crates/" + custom + "/a", new ByteArrayInputStream(new byte[1]), 10))
+        .satisfies(e -> assertThat(e.getMessage()).isNotEqualTo("full"));
+    verify(ledger, never()).stored(eq(custom), any(), anyLong());
   }
 
   @Test

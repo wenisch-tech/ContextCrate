@@ -41,7 +41,8 @@
     </form></div>
   </div>
 
-  <form class="card panel p-4" method="post" th:action="@{/crates/{id}/api-keys(id=${crate.id})}">
+  <div class="alert alert-warning" th:if="${!keysAllowed}">The role of the user responsible for this crate does not allow crate API keys. Existing keys do not work.</div>
+  <form th:if="${keysAllowed}" class="card panel p-4" method="post" th:action="@{/crates/{id}/api-keys(id=${crate.id})}">
     <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
     <h2 class="h5">Create API key</h2>
     <div class="row g-3">

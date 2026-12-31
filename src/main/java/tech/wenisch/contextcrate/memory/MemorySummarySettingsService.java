@@ -81,7 +81,9 @@ public class MemorySummarySettingsService {
       if (model == null || model.isBlank()) throw new IllegalArgumentException("The summary model identifier is required");
     }
     var value = current(crateId);
-    if (sharedModelId == null && policy != null && !policy.allowCustomEndpoints()
+    if (sharedModelId != null && policy != null)
+      policy.requireSelectable(crateId, SharedModel.Kind.ANSWER, sharedModelId, value.getSharedModelId());
+    if (sharedModelId == null && policy != null && !policy.allowCustomEndpoints(crateId)
         && (blank(baseUrl) != null || blank(model) != null || (apiKey != null && !apiKey.isBlank()))) {
       boolean unchanged = java.util.Objects.equals(blank(baseUrl), value.getBaseUrl())
           && java.util.Objects.equals(blank(model), value.getModel()) && (apiKey == null || apiKey.isBlank());

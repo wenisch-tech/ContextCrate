@@ -12,6 +12,8 @@ import org.jsoup.nodes.*;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tech.wenisch.contextcrate.crawl.UrlPolicy;
 import tech.wenisch.contextcrate.config.RuntimeProviderSettings;
 import tech.wenisch.contextcrate.domain.*;
@@ -22,6 +24,12 @@ import tech.wenisch.contextcrate.storage.*;
 
 @Service
 public class DocumentParser {
+  private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DocumentParser.class);
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
   private final AcquisitionRecordRepository acquisitions;
   private final IngestionRunRepository runs;
   private final NormalizedDocumentRepository documents;
@@ -100,6 +108,26 @@ public class DocumentParser {
     } else {
       parseHtml(run, acquisition, raw);
     }
+    // Every run stores its own copies. One that did not become a document (unchanged, empty or refused) is not kept,
+    // otherwise a scheduled job would fill the storage. After the commit: until then this message may be repeated.
+    if (!documents.existsByAcquisitionId(acquisition.getId())) discard(acquisition);
+  }
+
+  private void discard(AcquisitionRecord acquisition) {
+    String key = acquisition.getArtifactKey();
+    acquisition.discardArtifact();
+    acquisitions.save(acquisition);
+    Runnable delete = () -> {
+      try {
+        artifacts.delete(key);
+      } catch (Exception e) {
+        log.warn("Could not delete the unused copy {}: {}", key, e.toString());
+      }
+    };
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) delete.run();
+    else TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override public void afterCommit() { delete.run(); }
+    });
   }
 
   /** What differs between the connectors that deliver files: what they record about them, and how to chunk. */
@@ -387,6 +415,17 @@ public class DocumentParser {
       cm.count("ingestion.documents", run.getCrateId(), "result", "unchanged");
       return;
     }
+    // New versions of a document always fit. Documents parsed at the same moment may exceed the limit by a few.
+    if (permissions != null && current.filter(NormalizedDocument::isCurrentVersion).isEmpty()) {
+      var allowed = permissions.forCrate(run.getCrateId());
+      if (allowed.limit(tech.wenisch.contextcrate.role.Limit.DOCUMENTS) > 0) try {
+        allowed.requireRoom(tech.wenisch.contextcrate.role.Limit.DOCUMENTS, documents.countByCrateIdAndCurrentVersionTrue(run.getCrateId()));
+      } catch (tech.wenisch.contextcrate.role.LimitExceededException refused) {
+        acquisition.failure(FetchOutcome.BLOCKED, refused.getMessage());
+        cm.count("ingestion.documents", run.getCrateId(), "result", "refused");
+        return;
+      }
+    }
     UUID documentId = stable("document:" + run.getId() + ":" + sourceUri);
     NormalizedDocument value = new NormalizedDocument(documentId, run.getId(),
         acquisition.getId(), sourceUri, title, language, description, author, body,
@@ -413,7 +452,7 @@ public class DocumentParser {
     if (outcome == null || imageRows == null || ragSettings == null) return;
     var settings = ragSettings.current(run.getCrateId());
     if (!settings.isImageIndexingEnabled()) return;
-    boolean describe = settings.isImageDescriptionEnabled() && providers.allowVisionDescriptions();
+    boolean describe = settings.isImageDescriptionEnabled() && providers.allowVisionDescriptions(run.getCrateId());
     long alreadyQueued = imageRows.countByRunId(run.getId());
     boolean gitImageFile = acquisition.getContentType() != null && acquisition.getContentType().startsWith("image/");
     for (ImageRef ref : outcome.kept()) {

@@ -136,6 +136,16 @@ public class FileIngestion {
         store(run, file, type, bytes, limit, (System.nanoTime() - started) / 1_000_000);
         accepted++;
       } catch (Exception e) {
+        var refused = tech.wenisch.contextcrate.role.LimitExceededException.in(e);
+        if (refused != null) {
+          // The storage is full: every further file would be refused as well.
+          skip(run, file, refused.getMessage());
+          transaction.executeWithoutResult(status -> runs.findById(run.getId()).ifPresent(r -> {
+            r.stop(refused.getMessage());
+            runs.save(r);
+          }));
+          return;
+        }
         // One bad file must not fail the whole fetch.
         String reason = explain.apply(e);
         log.warn("Skipping file {}: {}", file.uri(), reason);

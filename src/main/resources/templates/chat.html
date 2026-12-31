@@ -317,6 +317,11 @@
         historyDisabled = true; note.textContent = 'This crate answers each question on its own; follow-ups do not see earlier messages.';
         response = await request(turn.q, false, controller.signal);
       }
+      // The user's role: not allowed, a used-up quota, or too many requests. The server says which limit and when it ends.
+      if ([403, 409, 429].includes(response.status)) {
+        const refusal = await response.json().catch(() => ({}));
+        if (refusal.error && refusal.error !== 'Forbidden') throw new Error(refusal.error);
+      }
       if (!response.ok) throw new Error(response.status === 503
         ? 'Answer generation is not configured for this crate. A crate owner can set up an answer model in the crate settings.'
         : 'The answer could not be generated. Please try again.');

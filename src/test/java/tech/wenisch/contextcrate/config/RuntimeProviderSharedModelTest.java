@@ -18,14 +18,13 @@ class RuntimeProviderSharedModelTest {
   private final UUID crateId = UUID.randomUUID();
   private final ProviderSettingsRepository repository = mock(ProviderSettingsRepository.class);
   private final SharedModelRepository shared = mock(SharedModelRepository.class);
-  private final tech.wenisch.contextcrate.repository.SystemSettingRepository system = mock(tech.wenisch.contextcrate.repository.SystemSettingRepository.class);
   private final ProviderSettings settings = new ProviderSettings(crateId);
   private RuntimeProviderSettings providers;
   private SharedModel embedding, answer;
 
   @BeforeEach
   void setUp() {
-    providers = new RuntimeProviderSettings(repository, mock(ContextCrateProperties.class, RETURNS_DEEP_STUBS), null, shared, system);
+    providers = new RuntimeProviderSettings(repository, mock(ContextCrateProperties.class, RETURNS_DEEP_STUBS), null, shared);
     when(repository.findById(crateId)).thenReturn(Optional.of(settings));
     embedding = new SharedModel(SharedModel.Kind.EMBEDDING);
     embedding.update("Company embeddings", SECRET_URL, "secret-model", SECRET_KEY, 768, 2000, null, true, false);
@@ -48,6 +47,45 @@ class RuntimeProviderSharedModelTest {
     assertThat(a.baseUrl()).isEqualTo(SECRET_URL);
     assertThat(a.apiKey()).isEqualTo(SECRET_KEY);
     assertThat(a.timeoutSeconds()).isEqualTo(90);
+  }
+
+  /** The server has a key for its own endpoints; the crate has an address and no key. */
+  private void crateUses(String url) {
+    var properties = mock(ContextCrateProperties.class, RETURNS_DEEP_STUBS);
+    when(properties.embeddings().openaiCompatible().baseUrl()).thenReturn("https://models.example/v1");
+    when(properties.embeddings().openaiCompatible().apiKey()).thenReturn("server-key");
+    when(properties.reranking().cohereCompatible().baseUrl()).thenReturn("https://models.example/v1");
+    when(properties.reranking().cohereCompatible().apiKey()).thenReturn("server-key");
+    when(properties.answering().openaiCompatible().baseUrl()).thenReturn("https://models.example/v1");
+    when(properties.answering().openaiCompatible().apiKey()).thenReturn("server-key");
+    when(properties.answering().openaiCompatible().headers()).thenReturn("X-Token: server-key");
+    providers = new RuntimeProviderSettings(repository, properties, null, shared);
+    settings.selectSharedModels(null, null, null);
+    for (var field : java.util.List.of("embeddingOpenaiBaseUrl", "rerankingCohereBaseUrl", "answeringBaseUrl"))
+      org.springframework.test.util.ReflectionTestUtils.setField(settings, field, url);
+  }
+
+  @Test
+  void theServersKeyAndHeadersNeverGoToAnAddressTheCrateOwnerEntered() {
+    for (String url : java.util.List.of("https://attacker.example/v1", "https://models.example.attacker.example/v1", "http://models.example/v1")) {
+      crateUses(url);
+      assertThat(providers.effectiveEmbedding(crateId).openaiBaseUrl()).isEqualTo(url);
+      assertThat(providers.effectiveEmbedding(crateId).openaiApiKey()).as(url).isNull();
+      assertThat(providers.effectiveReranking(crateId).cohereApiKey()).as(url).isNull();
+      assertThat(providers.effectiveAnswer(crateId).apiKey()).as(url).isNull();
+      assertThat(providers.effectiveAnswer(crateId).headers()).as(url).isNull();
+    }
+  }
+
+  @Test
+  void theServersKeyIsUsedForItsOwnAddressAlsoWhenTheFormStoredIt() {
+    for (String url : new String[] {null, "", "https://models.example/v1", "https://models.example/v1/"}) {
+      crateUses(url);
+      assertThat(providers.effectiveEmbedding(crateId).openaiApiKey()).as(url).isEqualTo("server-key");
+      assertThat(providers.effectiveReranking(crateId).cohereApiKey()).as(url).isEqualTo("server-key");
+      assertThat(providers.effectiveAnswer(crateId).apiKey()).as(url).isEqualTo("server-key");
+      assertThat(providers.effectiveAnswer(crateId).headers()).as(url).isEqualTo("X-Token: server-key");
+    }
   }
 
   @Test
@@ -95,10 +133,10 @@ class RuntimeProviderSharedModelTest {
   }
 
   private void policy(boolean custom, boolean local) {
-    var setting = mock(tech.wenisch.contextcrate.domain.SystemSetting.class);
-    when(setting.isAllowCustomEndpoints()).thenReturn(custom);
-    when(setting.isAllowLocalModels()).thenReturn(local);
-    when(system.findById(1)).thenReturn(Optional.of(setting));
+    var permissions = java.util.EnumSet.allOf(tech.wenisch.contextcrate.role.Permission.class);
+    if (!custom) permissions.remove(tech.wenisch.contextcrate.role.Permission.CUSTOM_ENDPOINTS);
+    if (!local) permissions.remove(tech.wenisch.contextcrate.role.Permission.LOCAL_MODELS);
+    providers.setPermissions(tech.wenisch.contextcrate.role.TestPermissions.service(tech.wenisch.contextcrate.role.TestPermissions.allowing(permissions.toArray(tech.wenisch.contextcrate.role.Permission[]::new))));
   }
 
   @Test

@@ -124,7 +124,6 @@ class UserAdministrationServiceTest {
     assertThat(created.getEmail()).isEqualTo("new@example.com");
     assertThat(created.getRole()).isEqualTo("USER");
     assertThat(created.isPasswordChangeRequired()).isTrue();
-    assertThat(created.isCanCreateCrates()).isFalse();
     verify(onboarding).applyToNewUser(created);
   }
 }

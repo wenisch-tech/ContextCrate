@@ -8,7 +8,7 @@ This section is for administrators: it covers installing, configuring, securing 
 2. **Install** with [Docker](docker.md), [Compose](compose.md), the [JAR](jar.md) or [Kubernetes](kubernetes.md).
 3. **Configure** backends, ingestion defaults and model providers: [Configuration](../configuration.md), [Embeddings](../embeddings.md), [Reranking](../reranking.md), [Answers](../answers.md).
 4. **Secure** the installation: [Security](../security.md), single sign-on with [OIDC](../operations/oidc.md), and the [authorization model](../authorization.md).
-5. **Administer** users, crate creation, model policy and shared models: [Administration](../operations/administration.md).
+5. **Administer** users, [roles and limits](../operations/roles.md) and shared models: [Administration](../operations/administration.md).
 6. **Operate**: health, metrics and scaling in [Operations](../operations.md), topology in [Deployment](../deployment.md), crate [export and recovery](../backup-migration.md), [upgrades](../upgrade-from-harvex.md), and [Troubleshooting](../troubleshooting.md).
 
 ContextCrate can run as a compact standalone application or as independently scalable distributed roles. Choose the smallest deployment that fits the workload, but use Kubernetes for production.
@@ -38,7 +38,8 @@ See [Deployment Notes](../deployment.md), [Configuration](../configuration.md), 
 | Set backends, ingestion options and environment variables | [Configuration](../configuration.md) |
 | Harden the installation | [Security](../security.md) |
 | Add single sign-on | [OIDC](../operations/oidc.md) |
-| Create users, set the crate-creation policy, share models | [Administration](../operations/administration.md) |
+| Create users, share models | [Administration](../operations/administration.md) |
+| Limit crates, storage, models and usage per user | [Roles and limits](../operations/roles.md) |
 | Monitor health and metrics, import the Grafana dashboard | [Operations](../operations.md) |
 | Back up, move or recover crates | [Export, import and recovery](../backup-migration.md) |
 | Fix a startup or runtime problem | [Troubleshooting](../troubleshooting.md) |

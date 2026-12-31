@@ -33,7 +33,7 @@ class ModelCatalogControllerTest {
 
   @BeforeEach
   void setUp() {
-    when(providers.allowCustomEndpoints()).thenReturn(true);
+    when(providers.allowCustomEndpoints(any())).thenReturn(true);
     when(providers.current(crateId)).thenReturn(own);
     when(properties.answering().openaiCompatible().baseUrl()).thenReturn("https://default.example/v1");
     when(properties.answering().openaiCompatible().apiKey()).thenReturn("default-key");
@@ -70,12 +70,12 @@ class ModelCatalogControllerTest {
 
   @Test
   void onlyOwnersMayLookUpAndOnlyWhereCustomEndpointsAreAllowed() {
-    when(providers.allowCustomEndpoints()).thenReturn(false);
+    when(providers.allowCustomEndpoints(any())).thenReturn(false);
     assertThatThrownBy(() -> controller.provider(crateId, "answering", "https://x.example", "k"))
         .isInstanceOf(AccessDeniedException.class);
     assertThatThrownBy(() -> controller.judge(crateId, "https://x.example", "k")).isInstanceOf(AccessDeniedException.class);
 
-    when(providers.allowCustomEndpoints()).thenReturn(true);
+    when(providers.allowCustomEndpoints(any())).thenReturn(true);
     doThrow(new AccessDeniedException("no")).when(access).requireMutable(crateId, CrateMember.Role.OWNER);
     assertThatThrownBy(() -> controller.provider(crateId, "answering", "https://x.example", "k"))
         .isInstanceOf(AccessDeniedException.class);

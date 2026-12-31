@@ -45,6 +45,7 @@ public interface NormalizedDocumentRepository extends JpaRepository<NormalizedDo
           Collection<UUID> crateIds, Instant createdAt, Instant beforeCreatedAt);
   List<NormalizedDocument> findByCrateIdAndIndexedAtGreaterThanEqual(UUID crateId, Instant indexedAt);
   long countByCrateIdAndCurrentVersionTrue(UUID crateId);
+  boolean existsByAcquisitionId(UUID acquisitionId);
   long countByCrateIdAndCurrentVersionTrueAndIndexedFalse(UUID crateId);
 
   @Query(

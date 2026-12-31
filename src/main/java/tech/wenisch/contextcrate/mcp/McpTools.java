@@ -70,6 +70,11 @@ public class McpTools {
     this.hot = hot;
   }
 
+  private tech.wenisch.contextcrate.role.UsageGuard usage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setUsage(tech.wenisch.contextcrate.role.UsageGuard usage) { this.usage = usage; }
+
   public McpTools(SearchIndex index, AnswerService answers, NormalizedDocumentRepository documents,
       SourceService sources, SourceConfigurationCodec sourceCodec) {
     this.index = index;
@@ -90,8 +95,10 @@ public class McpTools {
     int limit = bounded(integer(arguments, "limit", SEARCH_DEFAULT_LIMIT), 1, SEARCH_MAX_LIMIT);
     String mode = text(arguments, "mode");
 
-    SearchIndex.SearchResults results =
-        index.search(new SearchIndex.SearchRequest(crate.getId(), query, limit, null, "chunk", mode));
+    SearchIndex.SearchResults results;
+    try (var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crate.getId())) {
+      results = index.search(new SearchIndex.SearchRequest(crate.getId(), query, limit, null, "chunk", mode));
+    }
     List<SearchIndex.SearchHit> hits = results.hits();
     metrics.summary("mcp.search.hits", crate.getId(), hits.size(), "mode", String.valueOf(results.mode()));
     if (hits.isEmpty()) metrics.count("mcp.search.empty", crate.getId());
@@ -160,9 +167,13 @@ public class McpTools {
     Integer maxSources = arguments != null && arguments.hasNonNull("maxSources")
         ? arguments.get("maxSources").asInt()
         : null;
-    AnswerService.Prepared prepared =
-        answers.prepare(new AnswerService.Request(crate.getId(), question, null, "chunk", null, maxSources, null));
-    AnswerService.Result result = answers.generate(prepared);
+    AnswerService.Prepared prepared;
+    AnswerService.Result result;
+    try (var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crate.getId())) {
+      ticket.countAnswer();
+      prepared = answers.prepare(new AnswerService.Request(crate.getId(), question, null, "chunk", null, maxSources, null));
+      result = answers.generate(prepared);
+    }
 
     List<AnswerService.Source> cited = prepared.structuredSources() ? prepared.sources() : List.of();
     StringBuilder rendered = new StringBuilder(result.text() == null ? "" : result.text());

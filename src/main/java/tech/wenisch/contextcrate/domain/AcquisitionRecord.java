@@ -53,6 +53,9 @@ public class AcquisitionRecord {
     this.outcome = status >= 200 && status < 400 ? FetchOutcome.SUCCEEDED : FetchOutcome.HTTP_ERROR;
   }
 
+  /** The stored copy is not needed any more. */
+  public void discardArtifact() { artifactKey = null; }
+
   public void failure(FetchOutcome value, String message) {
     outcome = value;
     errorMessage = message;

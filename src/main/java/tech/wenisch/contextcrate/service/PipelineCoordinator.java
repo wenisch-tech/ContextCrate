@@ -236,6 +236,19 @@ public class PipelineCoordinator {
           message.id(), message.stage(), message.correlationId(), crateId, message.attempts());
       cm.count("pipeline.completed", message.crateId(), "stage", message.stage().name());
     } catch (Exception e) {
+      var refused = tech.wenisch.contextcrate.role.LimitExceededException.in(e);
+      if (refused != null && runs != null) {
+        // Trying again cannot help: the run ends with the reason.
+        runs.findById(message.correlationId()).ifPresent(run -> {
+          run.stop(refused.getMessage());
+          runs.save(run);
+        });
+        queue.acknowledge(message.id());
+        log.warn("Pipeline work refused: id={}, stage={}, run={}, crate={}: {}", message.id(), message.stage(),
+            message.correlationId(), message.crateId(), refused.getMessage());
+        cm.count("pipeline.failed", message.crateId(), "stage", message.stage().name());
+        return;
+      }
       String error =
           switch (message.stage()) {
             case WEB_FETCH, GIT_FETCH, OBJECT_FETCH, NEXTCLOUD_FETCH, BROWSER_FETCH ->

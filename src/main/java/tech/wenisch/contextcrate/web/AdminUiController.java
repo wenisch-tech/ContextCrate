@@ -46,6 +46,24 @@ public class AdminUiController {
     this.properties = properties;
   }
 
+  private tech.wenisch.contextcrate.role.RoleService roles;
+  private tech.wenisch.contextcrate.role.RoleStore roleStore;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setRoles(tech.wenisch.contextcrate.role.RoleService roles, tech.wenisch.contextcrate.role.RoleStore roleStore) { this.roles = roles; this.roleStore = roleStore; }
+
+  public record RoleRow(tech.wenisch.contextcrate.role.AccessRole role, long users) {}
+
+  private void addRoles(Model model) {
+    if (roles == null) return;
+    var counts = roles.userCounts();
+    model.addAttribute("roleRows", roles.roles().stream().map(role -> new RoleRow(role, counts.getOrDefault(role.id(), 0L))).toList());
+    model.addAttribute("userRoles", roles.userRoles());
+    var storage = new HashMap<UUID, String>();
+    roleStore.storageByCrate().forEach((crate, bytes) -> storage.put(crate, tech.wenisch.contextcrate.role.StorageSize.readable(bytes)));
+    model.addAttribute("crateStorage", storage);
+  }
+
   @ModelAttribute
   void admin(Model model) {
     administration.requireAdmin();
@@ -57,11 +75,15 @@ public class AdminUiController {
   String panel(Model model) {
     Map<String, Long> depths = new LinkedHashMap<>();
     for (WorkStage stage : WorkStage.values()) depths.put(stage.name(), queue.depth(stage));
-    model.addAttribute("users", administration.users());
+    var users = administration.users();
+    model.addAttribute("users", users);
+    var emails = new HashMap<UUID, String>();
+    for (var user : users) emails.put(user.getId(), user.getEmail());
+    model.addAttribute("emails", emails);
+    addRoles(model);
     model.addAttribute("cards", overview.all());
     model.addAttribute("systemSetting", administration.systemSetting());
-    BackendDialogModel.add(model, administration.systemSetting(), properties);
-    model.addAttribute("creationModes", SystemSetting.CrateCreationMode.values());
+    BackendDialogModel.add(model, tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED, properties);
     model.addAttribute("onboardingPolicies", SystemSetting.OnboardingPolicy.values());
     model.addAttribute("timeZones", List.of("UTC", "Europe/London", "Europe/Berlin", "Europe/Paris",
         "Europe/Moscow", "Africa/Cairo", "Africa/Johannesburg", "America/New_York",
@@ -87,12 +109,6 @@ public class AdminUiController {
     return "redirect:/admin?userCreated#users";
   }
 
-  @PostMapping("/users/{id}/entitlement")
-  String entitlement(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean allowed) {
-    administration.entitlement(id, allowed);
-    return "redirect:/admin?userSaved#users";
-  }
-
   @PostMapping("/users/{id}/enabled")
   String enabled(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean enabled) {
     administration.enabled(id, enabled);
@@ -111,39 +127,16 @@ public class AdminUiController {
     return "redirect:/admin?passwordReset#users";
   }
 
-  @PostMapping("/settings/crate-creation")
-  String crateCreation(@RequestParam SystemSetting.CrateCreationMode mode) {
-    administration.crateCreationMode(mode);
-    return "redirect:/admin?policySaved#policies";
-  }
-
   @PostMapping("/settings/time-zone")
   String timeZone(@RequestParam String timeZone) {
     administration.timeZone(timeZone);
     return "redirect:/admin?timeZoneSaved#policies";
   }
 
-  @PostMapping("/settings/model-policy")
-  String modelPolicy(@RequestParam(defaultValue = "false") boolean allowCustomEndpoints,
-      @RequestParam(defaultValue = "false") boolean allowLocalModels,
-      @RequestParam(defaultValue = "false") boolean allowVisionDescriptions) {
-    administration.modelPolicy(allowCustomEndpoints, allowLocalModels, allowVisionDescriptions);
-    return "redirect:/admin?modelPolicySaved#policies";
-  }
-
-  @PostMapping("/settings/backend-policy")
-  String backendPolicy(@RequestParam(defaultValue = "false") boolean allowCustomStorage,
-      @RequestParam(defaultValue = "false") boolean allowCustomSearchBackend,
-      @RequestParam(defaultValue = "false") boolean allowUnsafeBackends) {
-    administration.backendPolicy(allowCustomStorage, allowCustomSearchBackend, allowUnsafeBackends);
-    return "redirect:/admin?backendPolicySaved#policies";
-  }
-
   @PostMapping("/settings/system-prompts")
-  String systemPrompts(@RequestParam(defaultValue = "false") boolean allowCrateSystemPrompts,
-      @RequestParam(defaultValue = "") String globalSystemPrompt) {
+  String systemPrompts(@RequestParam(defaultValue = "") String globalSystemPrompt) {
     try {
-      administration.systemPromptPolicy(allowCrateSystemPrompts, globalSystemPrompt);
+      administration.globalSystemPrompt(globalSystemPrompt);
     } catch (IllegalArgumentException e) {
       return "redirect:/admin?error=" + java.net.URLEncoder.encode(e.getMessage(), java.nio.charset.StandardCharsets.UTF_8) + "#policies";
     }

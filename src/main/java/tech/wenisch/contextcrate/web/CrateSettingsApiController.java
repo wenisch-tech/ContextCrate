@@ -94,7 +94,7 @@ public class CrateSettingsApiController {
   }
   @GetMapping("/shared-models") public SharedModelOptions sharedModels(@PathVariable UUID crateId){
     access.requireMutable(crateId,CrateMember.Role.OWNER);var sel=providers.selection(crateId);
-    return new SharedModelOptions(sharedModels.options(SharedModel.Kind.EMBEDDING,sel.embedding()),sharedModels.options(SharedModel.Kind.RERANKING,sel.reranking()),sharedModels.options(SharedModel.Kind.ANSWER,sel.answering()));
+    return new SharedModelOptions(sharedModels.options(crateId,SharedModel.Kind.EMBEDDING,sel.embedding()),sharedModels.options(crateId,SharedModel.Kind.RERANKING,sel.reranking()),sharedModels.options(crateId,SharedModel.Kind.ANSWER,sel.answering()));
   }
   @PutMapping("/providers") public ProviderView providers(@PathVariable UUID crateId,@RequestBody RuntimeProviderSettings.ProviderForm form){
     access.require(crateId,CrateMember.Role.OWNER);

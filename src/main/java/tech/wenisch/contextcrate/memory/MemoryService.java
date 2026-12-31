@@ -321,9 +321,18 @@ public class MemoryService {
   /** @param runId the run that has to be indexed, or null when the entry existed already */
   private record Written(Instant createdAt, UUID runId) {}
 
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions) { this.permissions = permissions; }
+
   private Written write(UUID crateId, UUID id, StoreRequest request) {
     var existing = documents.findByIdAndCrateId(id, crateId).orElse(null);
     if (existing != null) return new Written(existing.getCreatedAt(), null);
+    if (permissions != null) {
+      var allowed = permissions.forCrate(crateId);
+      if (allowed.limit(tech.wenisch.contextcrate.role.Limit.DOCUMENTS) > 0) allowed.requireRoom(tech.wenisch.contextcrate.role.Limit.DOCUMENTS, documents.countByCrateIdAndCurrentVersionTrue(crateId));
+    }
 
     Source source = sources.findByCrateId(crateId).stream().filter(s -> s.getConnectorType() == ConnectorType.MEMORY)
         .findFirst().orElseGet(() -> sources.save(new Source(stable("memory-source:" + crateId), crateId,

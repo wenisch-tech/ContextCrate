@@ -15,7 +15,8 @@ public record IngestionRunResponse(
     boolean tokenConfigured,
     String resolvedRevision,
     Instant startedAt,
-    Instant finishedAt) {
+    Instant finishedAt,
+    String failureReason) {
 
   public static IngestionRunResponse from(IngestionRun run, SourceConfiguration source,
       IngestionConfiguration job) {
@@ -24,6 +25,6 @@ public record IngestionRunResponse(
         && !job.git().token().isBlank();
     return new IngestionRunResponse(run.getId(), run.getCrateId(), run.getSourceId(),
         run.getIngestionJobId(), run.getStatus(), source.withoutSecrets(), job.withoutSecrets(), tokenConfigured,
-        run.getResolvedRevision(), run.getStartedAt(), run.getFinishedAt());
+        run.getResolvedRevision(), run.getStartedAt(), run.getFinishedAt(), run.getFailureReason());
   }
 }

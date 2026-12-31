@@ -83,11 +83,14 @@ public class RagSettingsService {
     var value=current(crateId);value.updateHierarchical(enabled,topK);return settings.save(value);
   }
   public static final java.util.List<String> GRAPH_SEARCH_MODES=java.util.List.of("local","global","auto");
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+  @org.springframework.beans.factory.annotation.Autowired(required = false) public void setPermissions(tech.wenisch.contextcrate.role.PermissionService permissions){this.permissions=permissions;}
   /** Graph RAG switches; a null mode keeps the stored one. Retrieval needs extraction (no graph without it). */
   @Transactional public RagSettings updateGraphRag(java.util.UUID crateId,boolean extraction,boolean retrieval,String mode){
     var value=current(crateId);
     String normalized=mode==null||mode.isBlank()?value.getGraphSearchMode():mode.strip().toLowerCase(java.util.Locale.ROOT);
     if(!GRAPH_SEARCH_MODES.contains(normalized))throw new IllegalArgumentException("graph search mode must be local, global or auto");
+    if(extraction&&!value.isGraphExtractionEnabled()&&permissions!=null)permissions.forCrate(crateId).require(tech.wenisch.contextcrate.role.Permission.GRAPH);
     value.updateGraphRag(extraction,extraction&&retrieval,normalized);return settings.save(value);
   }
   public static final int MIN_OUTPUT_TOKENS=256,MAX_OUTPUT_TOKENS=65536;
@@ -114,7 +117,8 @@ public class RagSettingsService {
   @Transactional public RagSettings updateImages(java.util.UUID crateId,boolean indexing,boolean description,java.util.UUID visionModelId,int maxPerRun,int maxBytes,int minSize,String skipPatterns){
     var value=current(crateId);
     if(indexing&&description){
-      if(providers!=null&&!providers.allowVisionDescriptions())throw new IllegalArgumentException("Image descriptions are disabled by the administrator");
+      if(providers!=null&&!providers.allowVisionDescriptions(crateId))throw new IllegalArgumentException("Image descriptions are disabled by the administrator");
+      if(visionModelId!=null&&providers!=null)providers.requireSelectable(crateId,tech.wenisch.contextcrate.domain.SharedModel.Kind.ANSWER,visionModelId,value.getImageVisionModelId());
       if(visionModelId==null&&providers!=null){var a=providers.effectiveAnswer(crateId);if(!a.enabled()||a.baseUrl()==null||a.baseUrl().isBlank()||a.model()==null||a.model().isBlank())throw new IllegalArgumentException("Select a vision model or configure the answer model first");}
     }
     value.updateImages(indexing,description,visionModelId,maxPerRun,maxBytes,minSize,skipPatterns);return settings.save(value);

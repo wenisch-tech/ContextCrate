@@ -23,6 +23,8 @@ security:
     # Skips TLS certificate validation for the OIDC issuer (discovery, token, JWKS).
     # Only enable for identity providers behind an internal/self-signed CA you already trust.
     trustAllCertificates: false
+    # Further token claims with role or group names, comma-separated. roles, groups and Keycloak's roles are always read.
+    additionalRoleClaims: ""
 tls:
   # Disables ALL TLS certificate and hostname validation process-wide (models, OIDC, ingestion,
   # S3, RabbitMQ, Postgres). Implies security.oidc.trustAllCertificates. Only for internal/

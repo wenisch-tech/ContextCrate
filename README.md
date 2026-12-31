@@ -71,7 +71,7 @@ With Graph RAG switched on, the **Knowledge Graph** page shows the extracted ent
 
 | Option | What it does |
 |---|---|
-| [System prompts](docs/features/system-prompts.md) | Built-in rules, an optional installation-wide prompt and an optional crate prompt (if the administrator allows it) adjust tone, language and focus; later layers cannot override earlier ones. |
+| [System prompts](docs/features/system-prompts.md) | Built-in rules, an optional installation-wide prompt and an optional crate prompt (if the owner's role allows it) adjust tone, language and focus; later layers cannot override earlier ones. |
 | [Context window](docs/features/context-window.md) | Adds the neighbouring chunks of each match (configurable 0 to 5) and restores the original text without overlap. |
 | [Contextual compression](docs/features/contextual-compression.md) | A model keeps only the sentences of each theyretrieved chunk that are relevant for the question, dropping tangents, transitions and duplicates to save tokens. |
 | [Grading](docs/features/grading.md) | Judges retrieved chunks for relevance and drops the noise before the model sees it. |
@@ -148,7 +148,7 @@ Open <http://localhost:8080> and sign in with `admin@contextcrate.local` and the
 
 For the distributed evaluation stack, use `CONTEXTCRATE_ADMIN_PASSWORD=change-me docker compose -f compose.distributed.yml up`. It includes PostgreSQL, RabbitMQ, RustFS, and OpenSearch for experimentation; use Kubernetes with independently operated backing services for production.
 
-The first authenticated user owns the automatically migrated Legacy crate. New users see crate onboarding according to the global creation policy. For a production deployment, configure a persistent data volume and set `CONTEXTCRATE_ADMIN_PASSWORD` before exposing the service.
+The first authenticated user owns the automatically migrated Legacy crate. New users see crate onboarding if their role allows creating crates. For a production deployment, configure a persistent data volume and set `CONTEXTCRATE_ADMIN_PASSWORD` before exposing the service.
 
 ## Documentation
 

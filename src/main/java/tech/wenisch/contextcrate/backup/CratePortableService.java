@@ -76,6 +76,7 @@ public class CratePortableService {
 
   public void exportTo(UUID crateId, Path target, boolean includeArtifacts) throws Exception {
     Crate crate = crates.require(crateId, CrateMember.Role.OWNER);
+    crates.cratePermissions(crateId).require(tech.wenisch.contextcrate.role.Permission.EXPORT_CRATES);
     Map<String, byte[]> entries = new LinkedHashMap<>();
     ObjectNode data = mapper.createObjectNode();
     data.set("crate", mapper.valueToTree(Map.of("name", crate.getName(), "description",
@@ -172,6 +173,7 @@ public class CratePortableService {
   public ImportResult importFrom(Path path) throws Exception {
     Bundle bundle = readBundle(path);
     JsonNode data = mapper.readTree(bundle.entries().get("data.json"));
+    requireRoom(bundle, data);
     String kind = nullable(data.path("crate"), "kind"); // absent in bundles written before memory crates
     Crate crate = crates.create(text(data.path("crate"), "name") + " (imported)",
         nullable(data.path("crate"), "description"), null, kind == null ? Crate.Kind.DOCUMENT : Crate.Kind.valueOf(kind));
@@ -305,6 +307,27 @@ public class CratePortableService {
           IngestionService.payload(crateId, document.getRunId(), document.getId()),
           document.getRunId(), crateId + ":import-index:" + document.getId(), 20));
     return new ImportResult(crateId, documents.findByCrateId(crateId).size());
+  }
+
+  /** Checked before anything is written: the importing user becomes responsible for the crate. */
+  private void requireRoom(Bundle bundle, JsonNode data) {
+    var allowed = crates.callerPermissions();
+    allowed.require(tech.wenisch.contextcrate.role.Permission.IMPORT_CRATES);
+    if (allowed.unrestricted()) return;
+    boolean legacy = bundle.manifest().schemaVersion() == 1;
+    long count = 0;
+    for (JsonNode node : data.path(legacy ? "jobs" : "sources")) {
+      ConnectorType type = legacy ? ConnectorType.HTTPS : ConnectorType.valueOf(text(node, "connectorType"));
+      if (type.internal()) continue;
+      count++;
+      if (!allowed.allowsConnector(type)) throw tech.wenisch.contextcrate.role.LimitExceededException.notAllowed("Your role does not allow sources of the type " + type);
+    }
+    allowed.requireRoom(tech.wenisch.contextcrate.role.Limit.SOURCES, 0, count);
+    long current = 0;
+    for (JsonNode node : data.path("documents")) if (node.path("currentVersion").asBoolean(true)) current++;
+    allowed.requireRoom(tech.wenisch.contextcrate.role.Limit.DOCUMENTS, 0, current);
+    long bytes = bundle.entries().entrySet().stream().filter(e -> e.getKey().startsWith("artifacts/")).mapToLong(e -> e.getValue().length).sum();
+    crates.requireStorage(bytes);
   }
 
   private void importLegacySources(JsonNode data, UUID crateId, Map<UUID, UUID> sourceIds,

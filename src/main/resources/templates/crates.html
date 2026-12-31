@@ -11,7 +11,7 @@
     <a th:if="${(canCreateCrate or onboardingCrateCreationRequired) and !cards.empty}" class="ov-btn ov-btn-primary" href="/crates/new"><i data-lucide="plus" class="size-4"></i>New crate</a>
   </div>
 
-  <p th:if="${!canCreateCrate and !onboardingCrateCreationRequired and !cards.empty}" class="ov-note">Only administrators and entitled users can create crates here. Ask your administrator if you need one.</p>
+  <p th:if="${!canCreateCrate and !onboardingCrateCreationRequired and !cards.empty}" class="ov-note"><th:block th:text="${createRefusal}"></th:block> Ask your administrator if you need one.</p>
 
   <div th:if="${cards.empty}" class="ov-panel ov-blank">
     <h2>No crates yet</h2>
@@ -19,7 +19,7 @@
       <p>A crate is where your content lives and what you ask questions against. Setting one up takes a name and a type.</p>
       <a class="ov-btn ov-btn-primary" href="/crates/new"><i data-lucide="plus" class="size-4"></i>Create your first crate</a>
     </th:block>
-    <p th:unless="${canCreateCrate or onboardingCrateCreationRequired}">You do not belong to a crate, and crate creation is restricted. Ask an administrator to add you to one or to let you create it.</p>
+    <p th:unless="${canCreateCrate or onboardingCrateCreationRequired}">You do not belong to a crate. <th:block th:text="${createRefusal}"></th:block> Ask an administrator for help.</p>
   </div>
 
   <div class="ov-search" th:if="${cards.size() > 6}">

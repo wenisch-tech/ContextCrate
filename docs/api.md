@@ -8,7 +8,7 @@ Under `/api/v1/**` an unauthenticated request is answered with `401` and a `WWW-
 
 | Method | Path | Authority |
 |---|---|---|
-| GET, POST | `/api/v1/crates` | Membership list / creation policy |
+| GET, POST | `/api/v1/crates` | Membership list / create a crate, if the caller's role allows it |
 | GET, PUT | `/api/v1/crates/{crateId}` | Viewer / Owner |
 | GET, PUT | `/api/v1/crates/{crateId}/members` | Viewer / Owner |
 | DELETE | `/api/v1/crates/{crateId}/members/{userId}` | Owner |
@@ -76,14 +76,15 @@ RAG settings include `retrievalStrategy` (`standard` or `proposition`) and `prop
 
 ## Administration
 
-Global endpoints are under `/api/v1/admin`: users, creation policy, infrastructure health, dead letters, and temporary elevations. They do not expose crate documents or search without elevation. The same operations are available in the UI at `/admin` — see [Administration](operations/administration.md).
+Global endpoints are under `/api/v1/admin`: users, roles, infrastructure health, dead letters, and temporary elevations. They do not expose crate documents or search without elevation. The same operations are available in the UI at `/admin` — see [Administration](operations/administration.md).
 
 - `GET/POST /api/v1/admin/users`
-- `PUT /api/v1/admin/users/{id}/creation-entitlement` — `{"allowed": true}`
+- `GET/PUT /api/v1/admin/users/{id}/roles` — `{"roleIds": ["…"]}`
 - `PUT /api/v1/admin/users/{id}/enabled` — `{"enabled": false}`
 - `PUT /api/v1/admin/users/{id}/role` — `{"role": "ADMIN"}`
 - `POST /api/v1/admin/users/{id}/password-reset` — `{"temporaryPassword": "..."}`
-- `PUT /api/v1/admin/settings/crate-creation` — `{"mode": "ENTITLED_USERS"}`
+- `GET/POST /api/v1/admin/roles`, `GET/PUT/DELETE /api/v1/admin/roles/{id}`, `POST /api/v1/admin/roles/{id}/duplicate` — see [Roles and limits](operations/roles.md#rest-api)
+- `PUT /api/v1/admin/crates/{crateId}/responsible-user` — `{"userId": "…"}`
 - `PUT /api/v1/admin/settings/onboarding-policy` — `{"policy": "ADD_TO_EXISTING_CRATE", "crateId": "<crate UUID>"}`. `crateId` is required only for `ADD_TO_EXISTING_CRATE`; the other policies are `SHOW_NEW_CRATE_DIALOG` and `DO_NOTHING`.
 - `PUT /api/v1/admin/settings/time-zone` — `{"timeZone": "Europe/Berlin"}`
 - `GET /api/v1/admin/crates` — every crate with document, source, and member counts
@@ -105,15 +106,17 @@ Streamable HTTP through the official MCP SDK transport: `POST` for messages, `GE
 
 User payloads never include the password hash. Two changes are always rejected: disabling or demoting your own account, and disabling or demoting the last enabled administrator.
 
+`GET /api/v1/account/limits` returns the caller's own roles, limits and usage. Requests beyond a [role's limits](operations/roles.md#refusals) are answered with `403`, `409`, or `429` with a `Retry-After` header.
+
 Errors use the standard API exception envelope and never redirect a REST client to another crate. The previous unscoped `/api/v1/jobs`, `/search`, `/answers`, and `/backups` contracts were removed.
 
 ## System prompts
 
-`GET` and `PUT /api/v1/crates/{crateId}/settings/system-prompt` (owners) read and set the crate's system prompt (`{"systemPrompt": "…"}`, up to 4,000 characters); the `PUT` is refused unless the administrator allowed crate system prompts with `PUT /api/v1/admin/settings/system-prompts` (`{"allowCrateSystemPrompts": true, "globalSystemPrompt": "…"}`). See [System prompts](features/system-prompts.md).
+`GET` and `PUT /api/v1/crates/{crateId}/settings/system-prompt` (owners) read and set the crate's system prompt (`{"systemPrompt": "…"}`, up to 4,000 characters); the `PUT` is refused unless the [role](operations/roles.md) of the crate's responsible user allows it. Administrators set the installation-wide prompt with `PUT /api/v1/admin/settings/system-prompts` (`{"globalSystemPrompt": "…"}`). See [System prompts](features/system-prompts.md).
 
 ## Dedicated storage and search
 
-`POST /api/v1/crates` accepts optional `storage` (`mode` `S3`) and `searchBackend` (`mode` `CUSTOM`) objects, which are only allowed when the administrator enabled them (`PUT /api/v1/admin/settings/backend-policy`). `POST /api/v1/crates/test-storage` and `POST /api/v1/crates/test-search-backend` test a configuration before the crate exists; `GET /api/v1/crates/{crateId}/backends` returns a crate's configuration without secrets and `POST /api/v1/crates/{crateId}/backends/test` tests it again. A refused configuration answers `422` with the failed steps. See [Dedicated storage and search per crate](features/crate-backends.md).
+`POST /api/v1/crates` accepts optional `storage` (`mode` `S3`) and `searchBackend` (`mode` `CUSTOM`) objects, which are only allowed when the caller's [role](operations/roles.md) allows them. `POST /api/v1/crates/test-storage` and `POST /api/v1/crates/test-search-backend` test a configuration before the crate exists; `GET /api/v1/crates/{crateId}/backends` returns a crate's configuration without secrets and `POST /api/v1/crates/{crateId}/backends/test` tests it again. A refused configuration answers `422` with the failed steps. See [Dedicated storage and search per crate](features/crate-backends.md).
 
 ## Sources and ingestion jobs
 

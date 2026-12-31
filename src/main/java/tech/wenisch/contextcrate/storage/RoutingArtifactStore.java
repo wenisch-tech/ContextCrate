@@ -61,11 +61,84 @@ public class RoutingArtifactStore implements ArtifactStore, DisposableBean {
     return store;
   }
 
-  @Override public ArtifactMetadata put(String key, InputStream content, long maximumBytes) throws IOException { return storeFor(key).put(key, content, maximumBytes); }
+  private tech.wenisch.contextcrate.role.PermissionService permissions;
+  private tech.wenisch.contextcrate.role.StorageLedger ledger;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAccounting(tech.wenisch.contextcrate.role.PermissionService permissions, tech.wenisch.contextcrate.role.StorageLedger ledger) {
+    this.permissions = permissions;
+    this.ledger = ledger;
+  }
+
+  /** The crate whose file counts towards the built-in storage, or null: a crate's own bucket is not limited. */
+  private UUID metered(String key, ArtifactStore store) {
+    if (ledger == null || store != global || key == null) return null;
+    Matcher m = CRATE_KEY.matcher(key);
+    return m.find() ? UUID.fromString(m.group(1)) : null;
+  }
+
+  @Override
+  public ArtifactMetadata put(String key, InputStream content, long maximumBytes) throws IOException {
+    ArtifactStore store = storeFor(key);
+    UUID crateId = metered(key, store);
+    if (crateId == null) return store.put(key, content, maximumBytes);
+    long remaining = permissions.remainingStorage(crateId);
+    // Writing a file again replaces it, so its old size is available as well.
+    if (remaining != Long.MAX_VALUE) {
+      long available = remaining + ledger.length(key);
+      if (available <= 0) throw permissions.storageFull(crateId);
+      if (available < maximumBytes) content = new QuotaStream(content, available, () -> permissions.storageFull(crateId));
+    }
+    var saved = store.put(key, content, maximumBytes);
+    ledger.stored(crateId, key, saved.length());
+    return saved;
+  }
+
+  /** Ends with the refusal as soon as more is read than there is room for. */
+  private static final class QuotaStream extends java.io.FilterInputStream {
+    private final java.util.function.Supplier<RuntimeException> refusal;
+    private long available;
+
+    QuotaStream(InputStream in, long available, java.util.function.Supplier<RuntimeException> refusal) {
+      super(in);
+      this.available = available;
+      this.refusal = refusal;
+    }
+
+    private int count(int read) {
+      if (read > 0 && (available -= read) < 0) throw refusal.get();
+      return read;
+    }
+
+    @Override public int read() throws IOException {
+      int value = super.read();
+      if (value >= 0) count(1);
+      return value;
+    }
+
+    @Override public int read(byte[] buffer, int offset, int length) throws IOException { return count(super.read(buffer, offset, length)); }
+    @Override public long skip(long n) throws IOException { long skipped = super.skip(n); count((int) Math.min(skipped, Integer.MAX_VALUE)); return skipped; }
+    @Override public boolean markSupported() { return false; }
+  }
+
   @Override public InputStream open(String key) throws IOException { return storeFor(key).open(key); }
   @Override public boolean exists(String key) { return storeFor(key).exists(key); }
-  @Override public void delete(String key) throws IOException { storeFor(key).delete(key); }
-  @Override public void deletePrefix(String prefix) throws IOException { storeFor(prefix).deletePrefix(prefix); }
+
+  @Override
+  public void delete(String key) throws IOException {
+    ArtifactStore store = storeFor(key);
+    store.delete(key);
+    UUID crateId = metered(key, store);
+    if (crateId != null) ledger.deleted(crateId, key);
+  }
+
+  @Override
+  public void deletePrefix(String prefix) throws IOException {
+    ArtifactStore store = storeFor(prefix);
+    store.deletePrefix(prefix);
+    UUID crateId = metered(prefix, store);
+    if (crateId != null) ledger.deletedPrefix(crateId, prefix);
+  }
 
   @Override
   public void destroy() {

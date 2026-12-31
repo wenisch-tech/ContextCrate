@@ -13,25 +13,26 @@ The two are independent: a crate can have only one of them, both, or neither. Ev
 
 ## Allowing it (administrators)
 
-Both options are **off by default**. Turn them on in **Administration → Policies → Dedicated storage and search**:
+Both options are part of a user's [role](../operations/roles.md) and **off by default**. Turn them on in **Administration → Roles**, in the role's section *Storage and search*:
 
-| Policy | Effect |
+| Permission | Effect |
 |---|---|
-| Crates may use their own S3-compatible storage | The creation wizard offers "Custom S3 storage" |
-| Crates may use their own search backend | The creation wizard offers "Custom search backend" |
-| Users may ignore unsafe backends | The creation wizard offers "Ignore TLS certificate errors" for a dedicated backend with an `https://` endpoint, e.g. one with a self-signed certificate |
+| Use the built-in storage | The creation wizard offers "Global storage provider" (on by default) |
+| Use the built-in search backend | The creation wizard offers the installation's search backend (on by default) |
+| Use own S3 storage | The creation wizard offers "Custom S3 storage" |
+| Use own search backend | The creation wizard offers "Custom search backend" |
+| Ignore TLS certificate errors | The creation wizard offers "Ignore TLS certificate errors" for a dedicated backend with an `https://` endpoint, e.g. one with a self-signed certificate |
 
-The REST equivalent is `PUT /api/v1/admin/settings/backend-policy` with `{"allowCustomStorage": true, "allowCustomSearchBackend": true, "allowUnsafeBackends": false}`.
-Turning a policy off does not affect crates that already have a dedicated backend; it only takes the choice away for new crates.
-While one of the two is off, the wizard shows its option greyed out, with the installation's provider selected. While both are off, the wizard has no storage step and only names the installation's providers on the review page.
+Changing a role does not affect existing crates; it only changes the choice for new ones.
+Choices that are not allowed are greyed out in the wizard. If only the built-in ones are allowed, the wizard has no storage step and only names the installation's providers on the review page. If a role allows no storage or no search backend at all, its users cannot create crates.
 
 ### Certificates
 
 A dedicated backend with a certificate the server does not trust (self-signed, private CA) fails the connection test with a TLS error. There are three ways out:
 
 * Add the CA to the server's trust store (the safe way).
-* Turn on **Users may ignore unsafe backends** and let the crate creator tick **Ignore TLS certificate errors**. The server is then not verified, so use it for test setups only. Without the policy the server refuses the setting, even if the request is sent directly to the API.
-* Set `contextcrate.tls.trust-all-certificates=true` for the whole installation. It applies to dedicated S3 storage and dedicated search backends as well, independent of the policy above, and is logged as a warning at startup.
+* Allow **Ignore TLS certificate errors** in the role and let the crate creator tick **Ignore TLS certificate errors**. The server is then not verified, so use it for test setups only. Without the permission the server refuses the setting, even if the request is sent directly to the API.
+* Set `contextcrate.tls.trust-all-certificates=true` for the whole installation. It applies to dedicated S3 storage and dedicated search backends as well, independent of the role, and is logged as a warning at startup.
 
 ## Choosing it (crate creators)
 

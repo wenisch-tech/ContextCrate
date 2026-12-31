@@ -43,12 +43,12 @@ class AnswerServiceSystemPromptTest {
     var rag = new RagSettings(crateId, true, true, true, true, false, false, "revise-once", "lexical", 8);
     rag.updateSystemPrompt(crateNote);
     when(settings.current(crateId)).thenReturn(rag);
-    when(systemSetting.isAllowCrateSystemPrompts()).thenReturn(allowCrate);
     when(systemSetting.getGlobalSystemPrompt()).thenReturn(installationPrompt);
     when(system.current()).thenReturn(systemSetting);
     when(provider.available()).thenReturn(true);
     doAnswer(i -> { streamed.add(i.getArgument(0)); ((java.util.function.Consumer<String>) i.getArgument(1)).accept("ok"); return null; }).when(provider).stream(any(), any());
     var service = new AnswerService(index, chunks, provider, mock(AuditLogRepository.class), properties, settings);
+    service.setPermissions(tech.wenisch.contextcrate.role.TestPermissions.service(allowCrate ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : tech.wenisch.contextcrate.role.TestPermissions.without(tech.wenisch.contextcrate.role.Permission.SYSTEM_PROMPTS)));
     if (withSystemSettings) service.setSystemSettings(system);
     return service;
   }

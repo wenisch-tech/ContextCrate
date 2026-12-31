@@ -54,6 +54,12 @@ acquires a complete selected-ref snapshot.
 Git tokens are removed from API responses, logs, audit messages, and exports, but they are stored
 as plaintext in the ingestion-job configuration JSON. Protect database access and backups accordingly.
 
+## Role claims
+
+`CONTEXTCRATE_SECURITY_OIDC_ADDITIONAL_ROLE_CLAIMS` (`contextcrate.security.oidc.additional-role-claims`, empty by default) names further
+claims of the OIDC token that contain role or group names, comma-separated. See
+[Roles from the identity provider](operations/oidc.md#roles-from-the-identity-provider).
+
 ## TLS certificate validation
 
 `CONTEXTCRATE_TLS_TRUST_ALL_CERTIFICATES` (`contextcrate.tls.trust-all-certificates`, default
@@ -95,7 +101,7 @@ Answer generation is disabled by default. Set `CONTEXTCRATE_ANSWERING_ENABLED=tr
 
 After the provider is configured, use the crate-specific authenticated **Settings** page to choose strict knowledge-base-only answers, history permission, citation behavior, default retrieval mode, and source count. Those runtime policies are stored in the database; provider connection details remain environment/secret configuration.
 
-Each crate Settings page can override embedding and answer-provider values such as provider kind, enabled state, model, endpoint URL, dimensions, local model paths, and API keys. Database overrides take precedence over environment values. API keys entered in Settings are stored in the ContextCrate database; protect database access and backups with encryption.
+Each crate Settings page can override embedding and answer-provider values such as provider kind, enabled state, model, endpoint URL, dimensions, local model paths, and API keys. Database overrides take precedence over environment values. API keys entered in Settings are stored in the ContextCrate database; protect database access and backups with encryption. The API key and extra headers from the environment are only sent to the endpoint from the environment, never to another address entered in a crate.
 
 ## Reranking
 

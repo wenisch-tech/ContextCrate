@@ -40,9 +40,13 @@ class SystemPromptServiceTest {
     when(answers.previewSystemPrompt(crateId)).thenReturn("built-in");
   }
 
+  private void allow(boolean allowed) {
+    service.setPermissions(tech.wenisch.contextcrate.role.TestPermissions.service(allowed ? tech.wenisch.contextcrate.role.EffectivePermissions.UNRESTRICTED : tech.wenisch.contextcrate.role.TestPermissions.without(tech.wenisch.contextcrate.role.Permission.SYSTEM_PROMPTS)));
+  }
+
   @Test
   void anOwnerCanSetThePromptWhileItIsAllowedAndOnlyItsLengthIsAudited() {
-    when(setting.isAllowCrateSystemPrompts()).thenReturn(true);
+    allow(true);
     service.update(crateId, "  Answer in German.  ");
 
     verify(access).requireMutable(crateId, CrateMember.Role.OWNER);
@@ -53,8 +57,8 @@ class SystemPromptServiceTest {
   }
 
   @Test
-  void itIsRefusedWhileTheAdministratorHasNotEnabledIt() {
-    when(setting.isAllowCrateSystemPrompts()).thenReturn(false);
+  void itIsRefusedWhileTheRoleDoesNotAllowIt() {
+    allow(false);
     assertThatThrownBy(() -> service.update(crateId, "text")).isInstanceOf(IllegalStateException.class).hasMessageContaining("not enabled");
     verify(rag, never()).updateSystemPrompt(any(), any());
     verifyNoInteractions(audits);
@@ -62,7 +66,7 @@ class SystemPromptServiceTest {
 
   @Test
   void nonOwnersAreRefusedAndATooLongPromptIsRejectedBeforeAnythingIsSaved() {
-    when(setting.isAllowCrateSystemPrompts()).thenReturn(true);
+    allow(true);
     doThrow(new AccessDeniedException("owner required")).when(access).requireMutable(crateId, CrateMember.Role.OWNER);
     assertThatThrownBy(() -> service.update(crateId, "text")).isInstanceOf(AccessDeniedException.class);
     verify(rag, never()).updateSystemPrompt(any(), any());
@@ -70,7 +74,7 @@ class SystemPromptServiceTest {
 
   @Test
   void theViewShowsTheStoredPromptTheInstallationPromptAndThePreview() {
-    when(setting.isAllowCrateSystemPrompts()).thenReturn(false);
+    allow(false);
     when(setting.getGlobalSystemPrompt()).thenReturn("  Be formal.  ");
     var stored = new RagSettings(crateId, false, true, true, true, true, true, "revise-once", "hybrid", 8);
     stored.updateSystemPrompt("kept while off");
@@ -87,7 +91,7 @@ class SystemPromptServiceTest {
   }
 
   @Test
-  void onlyAdministratorsChangeThePolicyAndTheInstallationPromptHasTheSameLimit() {
+  void onlyAdministratorsChangeTheInstallationPromptAndItHasTheSameLimit() {
     var settings = mock(SystemSettingRepository.class);
     var admin = new UserAdministrationService(mock(AppUserRepository.class), mock(PasswordEncoder.class), settings, access, mock(OnboardingService.class));
     var real = mock(SystemSetting.class, CALLS_REAL_METHODS);
@@ -95,15 +99,13 @@ class SystemPromptServiceTest {
     when(settings.save(any())).thenAnswer(i -> i.getArgument(0));
 
     when(access.isAdmin()).thenReturn(false);
-    assertThatThrownBy(() -> admin.systemPromptPolicy(true, "x")).isInstanceOf(AccessDeniedException.class);
+    assertThatThrownBy(() -> admin.globalSystemPrompt("x")).isInstanceOf(AccessDeniedException.class);
 
     when(access.isAdmin()).thenReturn(true);
-    assertThat(real.isAllowCrateSystemPrompts()).isFalse(); // off by default
-    admin.systemPromptPolicy(true, "  Be formal.  ");
-    assertThat(real.isAllowCrateSystemPrompts()).isTrue();
+    admin.globalSystemPrompt("  Be formal.  ");
     assertThat(real.getGlobalSystemPrompt()).isEqualTo("Be formal.");
-    assertThatThrownBy(() -> admin.systemPromptPolicy(true, "x".repeat(4001))).isInstanceOf(IllegalArgumentException.class);
-    admin.systemPromptPolicy(false, "");
+    assertThatThrownBy(() -> admin.globalSystemPrompt("x".repeat(4001))).isInstanceOf(IllegalArgumentException.class);
+    admin.globalSystemPrompt("");
     assertThat(real.getGlobalSystemPrompt()).isNull();
   }
 }

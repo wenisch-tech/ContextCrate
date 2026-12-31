@@ -13,10 +13,10 @@ The **Users** tab lists every account in the installation.
 
 | Action | Effect |
 | --- | --- |
-| Create user | Creates a `USER` account with an administrator-issued temporary password. The account cannot create crates until entitled, and must change the password at the first sign-in. |
-| Can create crates | Toggles `app_user.can_create_crates`. Only relevant when the crate creation mode is `ENTITLED_USERS`. |
+| Create user | Creates a `USER` account with an administrator-issued temporary password. The account gets the Default role and must change the password at the first sign-in. |
+| Permissions and limits | Assigns [roles](roles.md) and shows the resulting permissions, limits and usage. |
 | Make admin / Revoke admin | Sets `app_user.role` to `ADMIN` or `USER`. |
-| Enable / Disable | Sets `app_user.enabled`. A disabled account cannot sign in. |
+| Enable / Disable | Sets `app_user.enabled`. A disabled account cannot sign in, its open sessions end, and its personal API keys stop working. |
 | Reset password | Sets a temporary password and forces a change at the next sign-in. |
 
 ### Lock-out protection
@@ -31,24 +31,21 @@ The second rule exists because the start-up routine that guarantees an administr
 `contextcrate.security.initial-admin-email` nor any `ADMIN` account exists — the installation would
 no longer boot.
 
-:::warning OIDC overrides local roles
-When `contextcrate.security.oidc.enabled` is `true`, the role is re-derived from the identity
-provider on **every** sign-in. An administrator role granted here is reset to `USER` the next
-time that user signs in through Keycloak unless they also hold the `ContextCrate_Admin` role
-there. See [OIDC with Keycloak](oidc.md).
+:::note Administrators and OIDC
+A user who signs in through OIDC with the `ContextCrate_Admin` role becomes an administrator here. A later sign-in without
+that role ends it. An administrator role granted in this panel is kept, and the last enabled administrator always keeps the role.
+See [OIDC with Keycloak](oidc.md).
 :::
+
+## Roles
+
+The **Roles** tab defines what users may do and how much they may use: creating crates, members, models, stores, content, usage and
+features. Users without another role have the built-in **Default** role. See [Roles and limits](roles.md).
 
 ## Policies
 
-The **Policies** tab holds the single installation-wide runtime setting, `crate_creation_mode`:
-
-| Mode | Who may create crates |
-| --- | --- |
-| `EVERYONE` | Every signed-in user. |
-| `ADMINS_ONLY` | Administrators only. |
-| `ENTITLED_USERS` | Administrators plus users with the crate-creation entitlement. |
-
-Administrators may always create crates, regardless of the mode.
+The **Policies** tab holds the settings for the whole installation: onboarding, time zone and the installation-wide system
+prompt. What users may do is defined by their [roles](roles.md).
 
 Every other runtime setting is **per crate** and lives on that crate's settings page
 (`/crates/{crateId}/settings`) — retrieval policy, grading, answer verification, and model
@@ -63,7 +60,7 @@ memberships, and it applies to administrator accounts too.
 | Policy | Effect for a new account |
 | --- | --- |
 | `ADD_TO_EXISTING_CRATE` | Adds the account to the selected crate as a `VIEWER`. |
-| `SHOW_NEW_CRATE_DIALOG` | Sends the account to `/crates` and requires creating one crate before continuing. This grants one creation even if the normal crate-creation policy would deny it. The user owns the crate they create. |
+| `SHOW_NEW_CRATE_DIALOG` | Sends the account to `/crates` and requires creating one crate before continuing. This grants one creation even if the user's roles do not allow creating crates, but not without a store they may use. The user owns the crate they create. |
 | `DO_NOTHING` | Leaves the account on `/crates` without adding a membership or granting creation rights. |
 
 The selected crate must exist when `ADD_TO_EXISTING_CRATE` is saved. Automatic membership is
@@ -72,7 +69,8 @@ recorded in that crate's audit log as a system onboarding action.
 ## Crates
 
 The **Crates** tab lists every crate in the installation with its status and content metrics, not
-just the ones the administrator belongs to.
+just the ones the administrator belongs to. It also shows the storage used and the **responsible user**, whose
+[limits](roles.md#how-roles-apply) apply to the crate; **Reassign** changes that user and warns when the crate exceeds their limits.
 
 A global administrator has **no access to crate content by default**. To act inside a crate, start
 an **elevation**: it grants owner-equivalent access to that one crate for 30 minutes, requires a
@@ -84,19 +82,10 @@ Archive, restore, and purge are deliberately **not** offered from this panel. Th
 `OWNER` role on the crate, so the correct order is: start an elevation, then perform the operation
 inside the crate. See [Authorization](../authorization.md).
 
-## Model policy
-
-Under **Policies → Model policy**, three switches (all on by default) control what crate owners may
-configure themselves: adding their own OpenAI-/Cohere-compatible endpoints, changing local
-ONNX model settings (model id, revision, download URL, paths), and sending images to a vision
-model to have them described (see [Images](../features/images.md)). Shared models are always selectable.
-Turning a switch off does not break crates that already use such a setup; it only makes that part
-of their provider settings read-only. Downloading the already-configured local model stays possible.
-
 ## System prompts
 
-Under **Policies → System prompts**, an administrator can write an installation-wide system prompt for the answer model and allow
-(off by default) or forbid crate owners to add their own. The built-in rules always come first, then the installation-wide prompt, then the crate's prompt; a later layer cannot
+Under **Policies → System prompts**, an administrator can write an installation-wide system prompt for the answer model. Whether crate
+owners may add their own is part of their [role](roles.md). The built-in rules always come first, then the installation-wide prompt, then the crate's prompt; a later layer cannot
 override an earlier one. See [System prompts](../features/system-prompts.md).
 
 ## Duplicating a crate
@@ -110,15 +99,6 @@ Global administrators can delete any crate under **Administration → Crates →
 Crate owners do the same under **Settings → Delete crate**. In both places the crate name has to be typed to confirm. The crate, its documents,
 files, search index entries (also in a dedicated backend), members and API keys are removed in the background. If a store cannot be reached the crate
 shows `PURGE_FAILED` and **Retry deletion** starts it again.
-
-## Dedicated storage and search policy
-
-Under **Policies → Dedicated storage and search**, two switches (both **off** by default) decide whether crate creators may
-create a crate with its own S3-compatible storage and/or its own search backend (OpenSearch, Elasticsearch, Qdrant, pgvector)
-instead of the installation's providers. The choice is made in the **Create a crate** wizard, is tested before the crate is
-created, and is fixed afterwards. Endpoints in private networks are refused unless `contextcrate.crawler.allow-private-networks`
-is on. A third switch, **Users may ignore unsafe backends** (off by default), lets creators skip TLS certificate validation for their own backend, for example with a self-signed certificate. `contextcrate.tls.trust-all-certificates` covers these backends too. Turning a switch off does not affect existing crates. See
-[Dedicated storage and search per crate](../features/crate-backends.md).
 
 ## Models
 
@@ -140,7 +120,7 @@ model identifier, optional API key, and an **Available to all users** switch.
   a new one replaces the old. Existing crates are not changed.
 - A model of type **Judge for RAG evaluation** works like the other shared models, but is used only by
   [RAG evaluation](../features/evaluation.md). Crate owners pick it by name in the *Judge model* section
-  of their crate's Evaluation page (or enter their own endpoint, if the model policy allows custom
+  of their crate's Evaluation page (or enter their own endpoint, if their role allows own
   endpoints). *Available to all users* controls whether it is offered, and *Make default for new
   crates* preselects it for new crates; evaluation itself stays off until an owner enables it.
 - API keys are stored in the database like the per-crate ones; restrict database access accordingly.

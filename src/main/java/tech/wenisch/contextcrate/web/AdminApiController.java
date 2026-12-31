@@ -22,13 +22,10 @@ public class AdminApiController {
   @GetMapping("/users") public List<AppUser> users(){return administration.users();}
   @PostMapping("/users") @ResponseStatus(HttpStatus.CREATED)
   public AppUser createUser(@RequestBody UserRequest r){return administration.create(r.email(),r.temporaryPassword());}
-  @PutMapping("/users/{id}/creation-entitlement") public AppUser entitlement(@PathVariable UUID id,@RequestBody Entitlement r){return administration.entitlement(id,r.allowed());}
   @PutMapping("/users/{id}/enabled") public AppUser enabled(@PathVariable UUID id,@RequestBody Enabled r){return administration.enabled(id,r.enabled());}
   @PutMapping("/users/{id}/role") public AppUser role(@PathVariable UUID id,@RequestBody RoleRequest r){return administration.role(id,r.role());}
   @PostMapping("/users/{id}/password-reset") public AppUser resetPassword(@PathVariable UUID id,@RequestBody PasswordReset r){return administration.resetPassword(id,r.temporaryPassword());}
-  @PutMapping("/settings/crate-creation") public SystemSetting creation(@RequestBody CreationMode r){return administration.crateCreationMode(r.mode());}
-  @PutMapping("/settings/backend-policy") public SystemSetting backendPolicy(@RequestBody BackendPolicyRequest r){return administration.backendPolicy(r.allowCustomStorage(),r.allowCustomSearchBackend(),r.allowUnsafeBackends());}
-  @PutMapping("/settings/system-prompts") public SystemSetting systemPrompts(@RequestBody SystemPromptsRequest r){return administration.systemPromptPolicy(r.allowCrateSystemPrompts(),r.globalSystemPrompt());}
+  @PutMapping("/settings/system-prompts") public SystemSetting systemPrompts(@RequestBody SystemPromptsRequest r){return administration.globalSystemPrompt(r.globalSystemPrompt());}
   @PutMapping("/settings/time-zone") public SystemSetting timeZone(@RequestBody TimeZoneRequest r){return administration.timeZone(r.timeZone());}
   @PutMapping("/settings/onboarding-policy") public SystemSetting onboardingPolicy(@RequestBody OnboardingPolicyRequest r){return administration.onboardingPolicy(r.policy(),r.crateId());}
   @GetMapping("/crates") public List<CrateOverviewService.CrateCard> crates(){administration.requireAdmin();return overview.all();}
@@ -39,14 +36,11 @@ public class AdminApiController {
   }
   @PostMapping("/crates/{crateId}/elevations") public AdminElevation elevate(@PathVariable UUID crateId,@RequestBody Elevation r){return elevations.start(crateId,r.reason());}
   @DeleteMapping("/elevations/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void end(@PathVariable UUID id){elevations.end(id);}
-  public record SystemPromptsRequest(boolean allowCrateSystemPrompts,String globalSystemPrompt){}
-  public record BackendPolicyRequest(boolean allowCustomStorage,boolean allowCustomSearchBackend,boolean allowUnsafeBackends){}
+  public record SystemPromptsRequest(String globalSystemPrompt){}
   public record UserRequest(String email,String temporaryPassword){}
-  public record Entitlement(boolean allowed){}
   public record Enabled(boolean enabled){}
   public record RoleRequest(String role){}
   public record PasswordReset(String temporaryPassword){}
-  public record CreationMode(SystemSetting.CrateCreationMode mode){}
   public record TimeZoneRequest(String timeZone){}
   public record OnboardingPolicyRequest(SystemSetting.OnboardingPolicy policy,UUID crateId){}
   public record Elevation(String reason){}

@@ -40,6 +40,9 @@ public class IngestionScheduleRunner {
       if (runs.existsByIngestionJobIdAndStatus(job.getId(), RunStatus.RUNNING)) continue;
       try {
         ingestion.start(job.getCrateId(), job.getSourceId(), job.getId());
+      } catch (tech.wenisch.contextcrate.role.LimitExceededException refused) {
+        org.slf4j.LoggerFactory.getLogger(IngestionScheduleRunner.class).warn("Scheduled job {} of crate {} was not started: {}",
+            job.getId(), job.getCrateId(), refused.getMessage());
       } catch (IllegalStateException ignored) {
         // A source can be disabled between schedule evaluation and start; skip this occurrence.
       }

@@ -129,15 +129,21 @@ public class HttpCrawler {
             saved.length(),
             elapsedMillis(started));
       }
+      boolean parsed = response.status() >= 200
+          && response.status() < 300
+          && type.toLowerCase(Locale.ROOT).contains("html");
+      if (!parsed) {
+        // Nothing reads it again, and every run would add another copy.
+        artifacts.delete(key);
+        record.discardArtifact();
+      }
       fetches.save(record);
       entry.status(
           response.status() >= 200 && response.status() < 400
               ? FrontierStatus.FETCHED
               : FrontierStatus.FAILED);
       frontier.save(entry);
-      if (response.status() >= 200
-          && response.status() < 300
-          && type.toLowerCase(Locale.ROOT).contains("html")) {
+      if (parsed) {
         queue.publish(
             PipelineMessage.create(
                 run.getCrateId(),
@@ -158,6 +164,7 @@ public class HttpCrawler {
       fetches.save(record);
       entry.status(FrontierStatus.FAILED);
       frontier.save(entry);
+      if (stopped(run, e)) return;
       throw e;
     }
   }
@@ -268,8 +275,18 @@ public class HttpCrawler {
       entry.status(FrontierStatus.FAILED);
       frontier.save(entry);
       browserStorage.remove(run.getId());
+      if (stopped(run, e)) return;
       throw e;
     }
+  }
+
+  /** A full storage ends the run; fetching the page again cannot help. */
+  private boolean stopped(IngestionRun run, Exception e) {
+    var refused = tech.wenisch.contextcrate.role.LimitExceededException.in(e);
+    if (refused == null) return false;
+    run.stop(refused.getMessage());
+    runs.save(run);
+    return true;
   }
 
   private static void requireCrate(PipelinePayload payload, UUID... entityCrates) {

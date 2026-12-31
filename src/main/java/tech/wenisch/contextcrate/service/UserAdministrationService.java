@@ -55,14 +55,6 @@ public class UserAdministrationService {
   }
 
   @Transactional
-  public AppUser entitlement(UUID id, boolean allowed) {
-    requireAdmin();
-    AppUser user = require(id);
-    user.canCreateCrates(allowed);
-    return users.save(user);
-  }
-
-  @Transactional
   public AppUser enabled(UUID id, boolean enabled) {
     requireAdmin();
     AppUser user = require(id);
@@ -104,45 +96,10 @@ public class UserAdministrationService {
   }
 
   @Transactional
-  public SystemSetting crateCreationMode(SystemSetting.CrateCreationMode mode) {
-    requireAdmin();
-    if (mode == null) throw new IllegalArgumentException("A crate creation mode is required");
-    SystemSetting setting = settings.findById(1).orElseThrow();
-    setting.crateCreationMode(mode);
-    return settings.save(setting);
-  }
-
-  @Transactional
-  public SystemSetting modelPolicy(boolean allowCustomEndpoints, boolean allowLocalModels,
-      boolean allowVisionDescriptions) {
+  public SystemSetting globalSystemPrompt(String globalSystemPrompt) {
     requireAdmin();
     SystemSetting setting = settings.findById(1).orElseThrow();
-    setting.modelPolicy(allowCustomEndpoints, allowLocalModels);
-    setting.allowVisionDescriptions(allowVisionDescriptions);
-    return settings.save(setting);
-  }
-
-  @Transactional
-  public SystemSetting modelPolicy(boolean allowCustomEndpoints, boolean allowLocalModels) {
-    requireAdmin();
-    SystemSetting setting = settings.findById(1).orElseThrow();
-    setting.modelPolicy(allowCustomEndpoints, allowLocalModels);
-    return settings.save(setting);
-  }
-
-  @Transactional
-  public SystemSetting backendPolicy(boolean allowCustomStorage, boolean allowCustomSearchBackend, boolean allowUnsafeBackends) {
-    requireAdmin();
-    SystemSetting setting = settings.findById(1).orElseThrow();
-    setting.backendPolicy(allowCustomStorage, allowCustomSearchBackend, allowUnsafeBackends);
-    return settings.save(setting);
-  }
-
-  @Transactional
-  public SystemSetting systemPromptPolicy(boolean allowCrateSystemPrompts, String globalSystemPrompt) {
-    requireAdmin();
-    SystemSetting setting = settings.findById(1).orElseThrow();
-    setting.systemPromptPolicy(allowCrateSystemPrompts, tech.wenisch.contextcrate.answer.SystemPrompts.validated(globalSystemPrompt));
+    setting.globalSystemPrompt(tech.wenisch.contextcrate.answer.SystemPrompts.validated(globalSystemPrompt));
     return settings.save(setting);
   }
 

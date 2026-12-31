@@ -63,7 +63,7 @@ class EvaluationPageTest {
     when(admin.ignoreRules(crateId)).thenReturn(List.of(new tech.wenisch.contextcrate.evaluation.EvaluationIgnoreService.RuleView(UUID.randomUUID(),
         "QUESTION", "what is 1+1", false, "owner@example.test", Instant.now(), 12)));
     when(admin.golden(crateId)).thenReturn(List.of(new EvaluationAdminService.GoldenView(UUID.randomUUID(), "How to escalate?", "Page the secondary.", List.of("docs/oncall.md"), Instant.now())));
-    when(sharedModels.options(any(), any())).thenReturn(List.of());
+    when(sharedModels.options(any(), any(), any())).thenReturn(List.of());
     var model = new ConcurrentModel();
     controller.crate(crateId, model);
     controller.page(crateId, 7, false, model);

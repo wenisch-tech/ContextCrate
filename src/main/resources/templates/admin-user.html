@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>User roles · ContextCrate</title>
+  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script></head>
+<body><aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div><header th:replace="~{fragments :: topbar('User roles')}"></header><main class="page">
+  <div class="mb-4"><p class="eyebrow">ADMINISTRATION</p><h1 class="display-6 fw-semibold" th:text="${user.email}"></h1><p class="text-secondary"><a href="/admin#users">All users</a></p></div>
+  <div class="alert alert-success" th:if="${param.saved != null}">Roles saved.</div>
+  <div class="alert alert-info" th:if="${limits.unrestricted()}">Administrators have no limits. Roles assigned here take effect when the user is no longer an administrator.</div>
+
+  <form class="card panel p-4 mb-4" method="post" th:action="@{/admin/users/{id}/access(id=${user.id})}">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <h2 class="h5">Roles</h2>
+    <p class="text-secondary small">Without a role the Default role applies. With several roles the most generous value of each setting counts.</p>
+    <div class="form-check mt-2" th:each="role:${roles}"><input class="form-check-input" type="checkbox" name="roleIds" th:value="${role.id()}" th:id="'role-' + ${role.id()}" th:checked="${manualRoles.contains(role.id())}">
+      <label class="form-check-label" th:for="'role-' + ${role.id()}"><strong th:text="${role.name()}"></strong> <span class="badge text-bg-info" th:if="${oidcRoles.contains(role.id())}" title="Given by the identity provider at sign-in. It stays when you clear this box.">via OIDC</span><br><span class="small text-secondary" th:text="${role.description()}"></span></label></div>
+    <p class="small text-secondary" th:if="${roles.empty}">There are no roles besides Default yet. <a href="/admin/roles/new">Create one</a></p>
+    <div><button class="btn btn-primary mt-4" th:disabled="${roles.empty}">Save roles</button></div>
+  </form>
+
+  <th:block th:replace="~{account-limits :: view(true)}"></th:block>
+</main></body></html>

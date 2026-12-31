@@ -222,6 +222,11 @@ public class McpMemoryTools implements McpToolSet {
     }
   }
 
+  private tech.wenisch.contextcrate.role.UsageGuard usage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setUsage(tech.wenisch.contextcrate.role.UsageGuard usage) { this.usage = usage; }
+
   private Map<String, Object> recall(Crate crate, JsonNode arguments) throws Exception {
     String mode = memory.recallMode(crate.getId());
     boolean smart = "smart".equals(mode);
@@ -230,7 +235,10 @@ public class McpMemoryTools implements McpToolSet {
     if (smart && (query == null || query.isBlank()))
       return McpProtocol.toolFailure("The \"query\" argument is required and must not be empty.");
     int limit = bounded(integer(arguments, "limit", McpTools.SEARCH_DEFAULT_LIMIT), 1, McpTools.SEARCH_MAX_LIMIT);
-    var recalled = memory.recallFor(crate.getId(), query, limit, text(arguments, "mode"), sessionId);
+    MemoryService.Recalled recalled;
+    try (var ticket = tech.wenisch.contextcrate.role.UsageGuard.open(usage, crate.getId())) {
+      recalled = memory.recallFor(crate.getId(), query, limit, text(arguments, "mode"), sessionId);
+    }
     var matches = recalled.entries();
     if (matches.isEmpty() && recalled.summary() == null) {
       // The records may still answer what no entry matched.

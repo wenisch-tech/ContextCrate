@@ -7,13 +7,13 @@ import org.springframework.transaction.annotation.Transactional;
 import tech.wenisch.contextcrate.config.ContextCrateProperties;
 import tech.wenisch.contextcrate.domain.*;
 import tech.wenisch.contextcrate.repository.*;
+import tech.wenisch.contextcrate.role.*;
 
 @Service
 public class CrateService {
   private final CrateRepository crates;
   private final CrateMemberRepository members;
   private final AppUserRepository users;
-  private final SystemSettingRepository settings;
   private final AuditLogRepository audits;
   private final CrateAccessService access;
   private final JdbcTemplate jdbc;
@@ -22,11 +22,11 @@ public class CrateService {
 
   public CrateService(
       CrateRepository crates, CrateMemberRepository members, AppUserRepository users,
-      SystemSettingRepository settings, AuditLogRepository audits, CrateAccessService access,
+      AuditLogRepository audits, CrateAccessService access,
       JdbcTemplate jdbc, ContextCrateProperties properties,
       tech.wenisch.contextcrate.repository.SharedModelRepository sharedModels) {
     this.sharedModels = sharedModels;
-    this.crates = crates; this.members = members; this.users = users; this.settings = settings;
+    this.crates = crates; this.members = members; this.users = users;
     this.audits = audits; this.access = access; this.jdbc = jdbc; this.properties = properties;
   }
 
@@ -56,16 +56,51 @@ public class CrateService {
   }
 
   public Optional<CrateMember> membership(UUID crateId) {
-    return members.findByCrateIdAndUserId(crateId, access.currentUser().getId());
+    return access.membership(crateId);
   }
 
-  public boolean canCreate() {
-    AppUser user = access.currentUser();
-    SystemSetting.CrateCreationMode mode = settings.findById(1).orElseThrow().getCrateCreationMode();
-    return user.isOnboardingCrateCreationRequired()
-        || mode == SystemSetting.CrateCreationMode.EVERYONE
-        || "ADMIN".equals(user.getRole())
-        || mode == SystemSetting.CrateCreationMode.ENTITLED_USERS && user.isCanCreateCrates();
+  private PermissionService permissions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setPermissions(PermissionService permissions) { this.permissions = permissions; }
+
+  /** What the current user may do. */
+  public EffectivePermissions callerPermissions() {
+    return permissions == null ? EffectivePermissions.UNRESTRICTED : permissions.forUser(access.currentUser());
+  }
+
+  /** What applies to a crate, set by the role of the user responsible for it. */
+  public EffectivePermissions cratePermissions(UUID crateId) {
+    return permissions == null ? EffectivePermissions.UNRESTRICTED : permissions.forCrate(crateId);
+  }
+
+  /** The first crate of the onboarding is allowed whatever the role says about creating crates, if the role has a store to put it in. */
+  public boolean onboardingCrateRequired() {
+    return access.currentUser().isOnboardingCrateCreationRequired() && hasStores(callerPermissions());
+  }
+
+  /** Refuses to add this many bytes to a new crate of the current user in the built-in storage. */
+  public void requireStorage(long additional) {
+    if (permissions != null) permissions.requireStorage(access.currentUser(), additional);
+  }
+
+  private static boolean hasStores(EffectivePermissions allowed) {
+    return (allowed.allows(Permission.BUILT_IN_STORAGE) || allowed.allows(Permission.CUSTOM_STORAGE))
+        && (allowed.allows(Permission.BUILT_IN_SEARCH) || allowed.allows(Permission.CUSTOM_SEARCH));
+  }
+
+  public boolean canCreate() { return createRefusal() == null; }
+
+  /** Why the current user cannot create a crate, or null when they can. */
+  public String createRefusal() {
+    var allowed = callerPermissions();
+    if (!hasStores(allowed)) return "Your role allows no storage or no search backend for new crates.";
+    if (onboardingCrateRequired()) return null;
+    if (!allowed.allows(Permission.CREATE_CRATES)) return "Your role does not allow you to create crates.";
+    long limit = allowed.limit(Limit.CRATES);
+    if (limit > 0 && permissions.crates(access.currentUser().getId()) >= limit)
+      return "You have reached your limit of " + limit + (limit == 1 ? " crate." : " crates.");
+    return null;
   }
 
   @Transactional
@@ -106,21 +141,35 @@ public class CrateService {
     return searchTester.test(choice.toConfig());
   }
 
-  /** The creation right and the matching policy are required to even test a configuration, so the test cannot be used to probe the network. */
+  /** The creation right and the matching permission are required to even test a configuration, so the test cannot be used to probe the network. */
   private void requireBackendPolicy(boolean storage, boolean search) {
-    if (!canCreate()) throw new org.springframework.security.access.AccessDeniedException("Crate creation is restricted");
-    SystemSetting policy = settings.findById(1).orElseThrow();
-    if (storage && !policy.isAllowCustomStorage())
-      throw new tech.wenisch.contextcrate.backend.BackendValidationException("storage", "Dedicated storage is not enabled by the administrator", null);
-    if (search && !policy.isAllowCustomSearchBackend())
-      throw new tech.wenisch.contextcrate.backend.BackendValidationException("searchBackend", "A dedicated search backend is not enabled by the administrator", null);
+    requireCreate();
+    var allowed = callerPermissions();
+    if (storage && !allowed.allows(Permission.CUSTOM_STORAGE))
+      throw new tech.wenisch.contextcrate.backend.BackendValidationException("storage", "Dedicated storage is not enabled for your role", null);
+    if (search && !allowed.allows(Permission.CUSTOM_SEARCH))
+      throw new tech.wenisch.contextcrate.backend.BackendValidationException("searchBackend", "A dedicated search backend is not enabled for your role", null);
+  }
+
+  private void requireCreate() {
+    String refusal = createRefusal();
+    if (refusal != null) throw LimitExceededException.notAllowed(refusal);
   }
 
   /** Skipping TLS validation for a crate's own backend is an administrator decision. */
   private void requireUnsafeAllowed(boolean requested, String field) {
-    if (requested && !settings.findById(1).orElseThrow().isAllowUnsafeBackends())
+    if (requested && !callerPermissions().allows(Permission.UNSAFE_BACKENDS))
       throw new tech.wenisch.contextcrate.backend.BackendValidationException(field,
-          "Ignoring TLS certificate errors is not enabled by the administrator. Use a certificate your server trusts.", null);
+          "Ignoring TLS certificate errors is not enabled for your role. Use a certificate your server trusts.", null);
+  }
+
+  /** A part without its own backend uses the installation's, which the role has to allow. */
+  private void requireBuiltInStores(tech.wenisch.contextcrate.backend.BackendChoice choice) {
+    var allowed = callerPermissions();
+    if ((choice == null || !choice.customStorage()) && !allowed.allows(Permission.BUILT_IN_STORAGE))
+      throw new tech.wenisch.contextcrate.backend.BackendValidationException("storage", "Your role requires a storage of your own", null);
+    if ((choice == null || !choice.customSearch()) && !allowed.allows(Permission.BUILT_IN_SEARCH))
+      throw new tech.wenisch.contextcrate.backend.BackendValidationException("searchBackend", "Your role requires a search backend of your own", null);
   }
 
   /** Checks the choice against the policy and the connection tests; returns the settings to store, or {@code null} for the global providers. */
@@ -161,9 +210,13 @@ public class CrateService {
   public Crate create(String name, String description, tech.wenisch.contextcrate.backend.BackendChoice choice, Crate.Kind kind) {
     Crate.Kind crateKind = kind == null ? Crate.Kind.DOCUMENT : kind;
     AppUser user = access.currentUser();
-    if (!canCreate()) throw new org.springframework.security.access.AccessDeniedException("Crate creation is restricted");
+    requireCreate();
+    if (crateKind == Crate.Kind.MEMORY) callerPermissions().require(Permission.MEMORY_CRATES);
+    requireBuiltInStores(choice);
     UUID crateId = UUID.randomUUID();
     CrateBackendSettings backend = validatedBackends(choice, crateId);
+    // Checked again under a lock, right before the crate counts: two requests at once must not both take the last place.
+    if (permissions != null && !onboardingCrateRequired()) permissions.requireRoomForCrate(user);
     // Flushed rather than saved: initializeConfiguration writes through JdbcTemplate, which does
     // not trigger a Hibernate flush, so the crate row must already exist for its foreign keys.
     Crate crate = crates.saveAndFlush(new Crate(crateId, name, description, user.getId(), crateKind));
@@ -188,11 +241,41 @@ public class CrateService {
     access.requireMutable(crateId, CrateMember.Role.OWNER);
     AppUser actor = access.currentUser();
     AppUser user = users.findByEmailIgnoreCase(email).orElseThrow();
-    CrateMember member = members.findByCrateIdAndUserId(crateId, user.getId())
-        .orElse(new CrateMember(crateId, user.getId(), role, actor.getId()));
+    var existing = members.findByCrateIdAndUserId(crateId, user.getId());
+    if (existing.isEmpty()) requireRoomForMember(crateId, user.getId());
+    CrateMember member = existing.orElse(new CrateMember(crateId, user.getId(), role, actor.getId()));
     member.role(role); members.save(member);
     audits.save(new AuditLog(crateId, actor.getEmail(), "MEMBER_UPDATED", user.getEmail(), role.name()));
     return member;
+  }
+
+  /** The role of the user responsible for the crate decides, whichever owner adds the member. That user is not counted. */
+  private void requireRoomForMember(UUID crateId, UUID userId) {
+    var allowed = cratePermissions(crateId);
+    UUID responsible = permissions == null ? null : permissions.responsibleUser(crateId);
+    if (allowed.unrestricted() || userId.equals(responsible)) return;
+    if (!allowed.allows(Permission.ADD_MEMBERS)) throw LimitExceededException.notAllowed("Members cannot be added to this crate");
+    if (allowed.limit(Limit.MEMBERS) == 0) return;
+    permissions.lockCrate(crateId);
+    allowed.requireRoom(Limit.MEMBERS, additionalMembers(crateId, responsible));
+  }
+
+  private long additionalMembers(UUID crateId, UUID responsible) {
+    return members.findByCrateId(crateId).stream().filter(m -> !m.getUserId().equals(responsible)).count();
+  }
+
+  /** Roles that give their users access to the crate. */
+  public List<PermissionService.RoleAccess> roleAccess(UUID crateId) {
+    return permissions == null ? List.of() : permissions.roleAccess(crateId);
+  }
+
+  /** Why no member can be added to the crate, or null when one can. */
+  public String addMemberRefusal(UUID crateId) {
+    var allowed = cratePermissions(crateId);
+    if (!allowed.allows(Permission.ADD_MEMBERS)) return "Members cannot be added to this crate.";
+    long limit = allowed.limit(Limit.MEMBERS);
+    return limit > 0 && additionalMembers(crateId, permissions.responsibleUser(crateId)) >= limit
+        ? "This crate has reached its limit of " + limit + (limit == 1 ? " additional member." : " additional members.") : null;
   }
 
   @Transactional
@@ -212,10 +295,11 @@ public class CrateService {
           proposition_failure_policy, source_limit)
         values (?, false, true, true, true, 'hybrid', 'standard', 'fail-indexing', ?)
         """, crateId, properties.answering().sourceLimit());
+    var allowed = cratePermissions(crateId);
     // A model the administrator marked as default is preselected, and switched on, for new crates.
-    UUID embedding = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.EMBEDDING);
-    UUID reranking = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.RERANKING);
-    UUID answer = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.ANSWER);
+    UUID embedding = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.EMBEDDING, allowed);
+    UUID reranking = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.RERANKING, allowed);
+    UUID answer = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.ANSWER, allowed);
     jdbc.update("""
         insert into crate_provider_settings(crate_id, embeddings_enabled, embeddings_provider,
           answering_enabled, reranking_enabled, embedding_shared_model_id, reranking_shared_model_id,
@@ -224,8 +308,8 @@ public class CrateService {
         """, crateId, embedding == null ? "local" : "openai-compatible", answer != null,
         reranking != null ? Boolean.TRUE : null, embedding, reranking, answer);
     // A judge model marked as default for new crates is preselected (evaluation itself stays off).
-    UUID judge = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.JUDGE);
-    if (judge != null) jdbc.update("insert into crate_evaluation_settings(crate_id, judge_shared_model_id) values (?, ?)", crateId, judge);
+    UUID judge = defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind.JUDGE, allowed);
+    if (judge != null && allowed.allows(Permission.EVALUATION)) jdbc.update("insert into crate_evaluation_settings(crate_id, judge_shared_model_id) values (?, ?)", crateId, judge);
     jdbc.update("""
         insert into crate_index_generation(crate_id, generation, status,
           configuration_fingerprint, document_count, created_at, activated_at)
@@ -257,10 +341,10 @@ public class CrateService {
     this.ragSettings = ragSettings;
   }
 
-  private UUID defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind kind) {
+  private UUID defaultModel(tech.wenisch.contextcrate.domain.SharedModel.Kind kind, EffectivePermissions allowed) {
     return sharedModels.findByKindAndDefaultForNewCratesTrue(kind).stream()
         .filter(tech.wenisch.contextcrate.domain.SharedModel::isAvailableToUsers)
-        .map(tech.wenisch.contextcrate.domain.SharedModel::getId).findFirst().orElse(null);
+        .map(tech.wenisch.contextcrate.domain.SharedModel::getId).filter(allowed::allowsModel).findFirst().orElse(null);
   }
 
   public record MemberView(CrateMember member, String email) { }
