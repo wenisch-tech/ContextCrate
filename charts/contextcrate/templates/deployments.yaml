@@ -40,6 +40,7 @@ spec:
             - { name: CONTEXTCRATE_SECURITY_OIDC_ENABLED, value: {{ $.Values.security.oidc.enabled | quote }} }
             - { name: CONTEXTCRATE_SECURITY_OIDC_TRUST_ALL_CERTIFICATES, value: {{ $.Values.security.oidc.trustAllCertificates | quote }} }
             - { name: CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN, value: {{ $.Values.security.oidc.hideLocalLogin | quote }} }
+            - { name: CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN, value: {{ $.Values.security.oidc.autoLogin | quote }} }
             {{- with $.Values.security.oidc.buttonLabel }}
             - { name: CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL, value: {{ . | quote }} }
             {{- end }}

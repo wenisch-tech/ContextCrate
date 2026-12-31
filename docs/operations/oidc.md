@@ -56,8 +56,9 @@ With `contextcrate.security.oidc.enabled` on, the sign-in page has a **Sign in w
 |---|---|---|
 | `CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL` | empty | Text of the button, for example `Sign in with Company SSO`. Empty means `Sign in with Keycloak`. |
 | `CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN` | `false` | Leaves the e-mail and password form off the page. Ignored while OIDC is disabled. |
+| `CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN` | `false` | Skips the page and goes straight to the provider. Ignored while OIDC is disabled. |
 
-With the Helm chart, set `security.oidc.buttonLabel` and `security.oidc.hideLocalLogin`.
+With the Helm chart, set `security.oidc.buttonLabel`, `security.oidc.hideLocalLogin` and `security.oidc.autoLogin`.
 
 :::caution Hiding the form does not switch off passwords
 The server still accepts local passwords, for example with HTTP Basic on the REST API. Change the password of the initial
@@ -66,6 +67,19 @@ administrator (`admin@contextcrate.local` / `admin` unless you set `CONTEXTCRATE
 While single sign-on cannot be loaded, the form is shown in spite of this setting (see below). When the provider loads but sign-in still
 fails, for example because of a wrong client secret, set the variable to `false` and restart to use a local account.
 :::
+
+## Automatic sign-in
+
+With `CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN=true`, a visitor who is not signed in is sent to the provider at once. This needs the
+`keycloak` registration to be the only one configured; otherwise the setting is not applied and the log says so.
+
+The sign-in page is still shown after a failed single sign-on and while the provider cannot be loaded. To use a local account although
+the provider works, open `/login?local` (the form has to be visible, see `CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN`).
+
+## Signing out
+
+Signing out leads to `/logged-out`, which does not sign in again by itself. It ends the ContextCrate session only. The session at the
+identity provider stays, so **Sign in again** usually asks for no password. On a shared computer, sign out at the provider as well.
 
 ## When the identity provider is unavailable
 

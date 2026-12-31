@@ -63,7 +63,7 @@ public class SecurityConfig {
                     .requestMatchers("/css/**", "/js/**", "/img/**", "/fonts/**", "/actuator/health/**", "/feedback/**")
                     .permitAll()
                     // With any query: form login alone would not let /login?oidcError through, and its message would be lost.
-                    .requestMatchers("/login").permitAll()
+                    .requestMatchers("/login", "/logged-out").permitAll()
                     // Metrics carry crate names, document titles and URIs across all crates.
                     .requestMatchers("/actuator/prometheus", "/actuator/metrics/**")
                     .hasRole("ADMIN")
@@ -78,7 +78,7 @@ public class SecurityConfig {
               .map(AppUser::isPasswordChangeRequired).orElse(false);
           response.sendRedirect(required?"/change-password":"/");
         }).permitAll())
-        .logout(l -> l.logoutSuccessUrl("/login?logout"))
+        .logout(l -> l.logoutSuccessUrl("/logged-out"))
         .httpBasic(c -> {})
         .exceptionHandling(
             e ->

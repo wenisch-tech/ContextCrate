@@ -29,6 +29,8 @@ security:
     hideLocalLogin: false
     # Text of the single sign-on button; empty means "Sign in with Keycloak".
     buttonLabel: ""
+    # Sends visitors straight to the provider instead of showing the sign-in page. Signing out leads to a separate page.
+    autoLogin: false
 tls:
   # Disables ALL TLS certificate and hostname validation process-wide (models, OIDC, ingestion,
   # S3, RabbitMQ, Postgres). Implies security.oidc.trustAllCertificates. Only for internal/

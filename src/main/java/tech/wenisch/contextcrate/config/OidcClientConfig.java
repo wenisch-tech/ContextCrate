@@ -2,6 +2,7 @@ package tech.wenisch.contextcrate.config;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -39,9 +40,24 @@ public class OidcClientConfig {
   @Bean
   ApplicationListener<ApplicationReadyEvent> oidcStartupCheck(ClientRegistrationRepository registrations, Environment environment) {
     return event -> Thread.ofVirtual().name("oidc-startup-check").start(() -> {
+      if (environment.getProperty("contextcrate.security.oidc.auto-login", Boolean.class, false) && !isOnlyProvider(environment))
+        log.warn("Automatic sign-in needs spring.security.oauth2.client.registration.{} to be the only registration; it is not applied",
+            REGISTRATION);
       if (registrations.findByRegistrationId(REGISTRATION) == null && !configured(environment))
         log.warn("Single sign-on is enabled, but there is no spring.security.oauth2.client.registration.{}", REGISTRATION);
     });
+  }
+
+  /**
+   * Whether the sign-in button's registration is the only one configured, so that there is nothing to choose and the sign-in
+   * page may be skipped.
+   */
+  public static boolean isOnlyProvider(Environment environment) {
+    try {
+      return properties(environment).getRegistration().keySet().equals(Set.of(REGISTRATION));
+    } catch (RuntimeException unreadable) {
+      return false; // the repository has logged why
+    }
   }
 
   private static boolean configured(Environment environment) {

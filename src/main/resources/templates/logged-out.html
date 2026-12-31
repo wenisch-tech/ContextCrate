@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Signed out · ContextCrate</title>
+
+
+  <link rel="stylesheet" href="/css/contextcrate.css"><script defer src="/js/contextcrate.js"></script>
+  <style>.login-logo{width:96px;height:96px;object-fit:contain}</style>
+</head>
+<body class="login-body">
+<div class="login-network" aria-hidden="true"><canvas id="login-network-canvas"></canvas></div>
+<main class="login-card card shadow-lg"><div class="card-body p-5">
+  <img class="login-logo d-block mx-auto mb-3" src="/img/contextcrate-logo-clean.png" alt="ContextCrate logo">
+  <h1 class="h3 text-center">You are signed out</h1>
+  <p class="text-secondary text-center mb-4">Your ContextCrate session has ended.</p>
+  <div class="d-grid"><a class="btn btn-primary btn-lg" href="/login">Sign in again</a></div>
+  <p th:if="${localAccountLink}" class="small text-center mt-3 mb-0"><a class="link-secondary" href="/login?local">Sign in with a local account</a></p>
+</div></main></body></html>

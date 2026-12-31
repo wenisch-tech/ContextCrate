@@ -146,6 +146,7 @@ contextcrate:
       # Sign-in page: leave out the e-mail and password form (only while OIDC is enabled), and name the OIDC button.
       hide-local-login: ${CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN:false}
       button-label: ${CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL:}
+      auto-login: ${CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN:false}
   tls:
     trust-all-certificates: ${CONTEXTCRATE_TLS_TRUST_ALL_CERTIFICATES:false}
 server:

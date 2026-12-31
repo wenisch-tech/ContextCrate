@@ -1,13 +1,17 @@
 package tech.wenisch.contextcrate.web;
 
+import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import tech.wenisch.contextcrate.config.OidcClientConfig;
 import tech.wenisch.contextcrate.service.CrateAccessService;
 import tech.wenisch.contextcrate.service.CrateOverviewService;
 import tech.wenisch.contextcrate.service.CrateService;
@@ -23,7 +27,8 @@ public class HomeUiController {
   }
   @Autowired(required=false)
   void setBackendSupport(tech.wenisch.contextcrate.config.ContextCrateProperties properties){this.properties=properties;}
-  private boolean oidcEnabled, hideLocalLogin;
+  private boolean oidcEnabled, hideLocalLogin, autoLogin;
+  private Environment environment;
   private String oidcButtonLabel;
   private ObjectProvider<ClientRegistrationRepository> registrations;
   @Autowired
@@ -31,20 +36,35 @@ public class HomeUiController {
       @Value("${contextcrate.security.oidc.enabled:false}") boolean oidcEnabled,
       @Value("${contextcrate.security.oidc.hide-local-login:false}") boolean hideLocalLogin,
       @Value("${contextcrate.security.oidc.button-label:}") String oidcButtonLabel,
-      ObjectProvider<ClientRegistrationRepository> registrations){
-    this.registrations=registrations;
+      @Value("${contextcrate.security.oidc.auto-login:false}") boolean autoLogin,
+      ObjectProvider<ClientRegistrationRepository> registrations,
+      Environment environment){
+    this.registrations=registrations;this.autoLogin=autoLogin;this.environment=environment;
     this.oidcEnabled=oidcEnabled;this.hideLocalLogin=hideLocalLogin;this.oidcButtonLabel=oidcButtonLabel;
   }
-  @GetMapping("/login") String login(Model model){
-    model.addAttribute("oidcEnabled",oidcEnabled);
-    // Without a working single sign-on the form is the only way in, so it is not hidden then. The provider is only
-    // asked when that decides something.
+  @GetMapping("/login") String login(@RequestParam Map<String,String> query,Principal user,Model model){
+    // Never after a failed sign-in, which would loop, nor on /login?local, the way to the local form.
+    boolean direct=automaticSignIn()&&user==null
+        &&!query.containsKey("error")&&!query.containsKey("oidcError")&&!query.containsKey("local");
     boolean hide=oidcEnabled&&hideLocalLogin;
-    boolean unavailable=hide&&!singleSignOnAvailable();
+    // The provider is only asked when that decides something.
+    boolean unavailable=(direct||hide)&&!singleSignOnAvailable();
+    if(direct&&!unavailable)return "redirect:/oauth2/authorization/keycloak";
+    model.addAttribute("oidcEnabled",oidcEnabled);
+    // Without a working single sign-on the form is the only way in, so it is not hidden then.
     model.addAttribute("localLogin",!hide||unavailable);
     model.addAttribute("oidcUnavailable",unavailable);
     model.addAttribute("oidcButtonLabel",oidcButtonLabel==null||oidcButtonLabel.isBlank()?"Sign in with Keycloak":oidcButtonLabel.strip());
     return "login";
+  }
+  /** Where signing out leads: a page that stays, as the sign-in page may send the browser straight back in. */
+  @GetMapping("/logged-out") String loggedOut(Principal user,Model model){
+    if(user!=null)return "redirect:/";
+    model.addAttribute("localAccountLink",automaticSignIn()&&!hideLocalLogin);
+    return "logged-out";
+  }
+  private boolean automaticSignIn(){
+    return oidcEnabled&&autoLogin&&OidcClientConfig.isOnlyProvider(environment);
   }
   private boolean singleSignOnAvailable(){
     var repository=registrations.getIfAvailable();

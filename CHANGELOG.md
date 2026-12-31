@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Automatic sign-in.** `CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN` sends visitors straight to the identity provider when it is the only one configured. Signing out now leads to a separate signed-out page instead of the sign-in page.
 - **An unavailable identity provider no longer stops ContextCrate.** With OIDC enabled, an unreachable or wrongly configured provider used to stop the application at startup. It now starts, single sign-on is retried at sign-in, the log says why it fails, and a hidden local login form comes back meanwhile. See Operations → OIDC.
 - **Sign-in page for single sign-on.** `CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN` hides the e-mail and password form, and `CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL` renames the button. The button is no longer shown while OIDC is disabled, and the message after a failed single sign-on now appears.
 
