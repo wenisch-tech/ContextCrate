@@ -67,7 +67,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.HELM_CHARTS_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Publish Helm chart to OCI registry
-        run: helm push release/contextcrate-${{ inputs.version }}.tgz oci://ghcr.io/wenisch-tech/helm-charts
+        run: |
+          set -euo pipefail
+          # ghcr.io now and then fails to tag a chart it has just received, so try again.
+          for attempt in 1 2 3 4 5; do
+            helm push release/contextcrate-${{ inputs.version }}.tgz oci://ghcr.io/wenisch-tech/helm-charts && exit 0
+            echo "::warning::Pushing the Helm chart failed (attempt $attempt of 5)"
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 15)); fi
+          done
+          exit 1
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}
