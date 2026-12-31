@@ -182,4 +182,3 @@ Copyright © Jean-Fabian Wenisch. ContextCrate is source available under the [El
 
 You may use, modify and share it for free, privately and inside your company. You may not offer it to others as a hosted or managed service. For that, or for other terms, get a commercial license at [wenisch.tech](https://wenisch.tech).
 
-Versions up to 2.7.1 were released under the AGPL-3.0 and stay available under it. See [License](docs/license.md) for details.
