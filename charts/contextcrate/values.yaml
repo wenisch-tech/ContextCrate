@@ -25,6 +25,10 @@ security:
     trustAllCertificates: false
     # Further token claims with role or group names, comma-separated. roles, groups and Keycloak's roles are always read.
     additionalRoleClaims: ""
+    # Leaves the e-mail and password form off the sign-in page. Passwords are still accepted by the server.
+    hideLocalLogin: false
+    # Text of the single sign-on button; empty means "Sign in with Keycloak".
+    buttonLabel: ""
 tls:
   # Disables ALL TLS certificate and hostname validation process-wide (models, OIDC, ingestion,
   # S3, RabbitMQ, Postgres). Implies security.oidc.trustAllCertificates. Only for internal/

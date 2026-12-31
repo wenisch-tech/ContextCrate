@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **An unavailable identity provider no longer stops ContextCrate.** With OIDC enabled, an unreachable or wrongly configured provider used to stop the application at startup. It now starts, single sign-on is retried at sign-in, the log says why it fails, and a hidden local login form comes back meanwhile. See Operations → OIDC.
+- **Sign-in page for single sign-on.** `CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN` hides the e-mail and password form, and `CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL` renames the button. The button is no longer shown while OIDC is disabled, and the message after a failed single sign-on now appears.
+
 - **New license.** ContextCrate moves from the AGPL-3.0 to the [Elastic License 2.0](LICENSE.md). Private use and use inside a company stay free; offering ContextCrate to others as a hosted or managed service needs a commercial license from [wenisch.tech](https://wenisch.tech). Versions up to 2.7.1 stay available under the AGPL-3.0. See License.
 - **Breaking: roles and limits.** Administrators define roles that decide what users may create and how much they may use, assigned by hand or from the identity provider. The installation-wide policies move into the built-in Default role, and three admin endpoints are removed. See Administration → Roles and limits, including the upgrade notes.
 

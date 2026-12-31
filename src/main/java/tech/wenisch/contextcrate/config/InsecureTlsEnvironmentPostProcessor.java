@@ -32,9 +32,7 @@ public class InsecureTlsEnvironmentPostProcessor implements EnvironmentPostProce
 
   @Override
   public int getOrder() {
-    // Must run before OidcTrustAutoConfigurationExcluder (unordered -> LOWEST_PRECEDENCE) so the
-    // OIDC property it depends on is already set, but after ConfigDataEnvironmentPostProcessor so
-    // application.yml has been loaded.
+    // After ConfigDataEnvironmentPostProcessor, so that application.yml has been loaded.
     return Ordered.LOWEST_PRECEDENCE - 100;
   }
 

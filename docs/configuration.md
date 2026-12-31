@@ -54,6 +54,11 @@ acquires a complete selected-ref snapshot.
 Git tokens are removed from API responses, logs, audit messages, and exports, but they are stored
 as plaintext in the ingestion-job configuration JSON. Protect database access and backups accordingly.
 
+## Sign-in page
+
+`CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN` (default `false`) and `CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL` (default empty) hide the
+e-mail and password form and rename the single sign-on button. See [Sign-in page](operations/oidc.md#sign-in-page).
+
 ## Role claims
 
 `CONTEXTCRATE_SECURITY_OIDC_ADDITIONAL_ROLE_CLAIMS` (`contextcrate.security.oidc.additional-role-claims`, empty by default) names further

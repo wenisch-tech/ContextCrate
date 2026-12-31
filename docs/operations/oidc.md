@@ -47,8 +47,39 @@ spring:
             issuer-uri: https://auth.example.com/realms/contextcrate
 ```
 
-The login page exposes **Sign in with Keycloak** at
+With `contextcrate.security.oidc.enabled` on, the sign-in page has a **Sign in with Keycloak** button that leads to
 `/oauth2/authorization/keycloak`.
+
+## Sign-in page
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `CONTEXTCRATE_SECURITY_OIDC_BUTTON_LABEL` | empty | Text of the button, for example `Sign in with Company SSO`. Empty means `Sign in with Keycloak`. |
+| `CONTEXTCRATE_SECURITY_OIDC_HIDE_LOCAL_LOGIN` | `false` | Leaves the e-mail and password form off the page. Ignored while OIDC is disabled. |
+
+With the Helm chart, set `security.oidc.buttonLabel` and `security.oidc.hideLocalLogin`.
+
+:::caution Hiding the form does not switch off passwords
+The server still accepts local passwords, for example with HTTP Basic on the REST API. Change the password of the initial
+administrator (`admin@contextcrate.local` / `admin` unless you set `CONTEXTCRATE_ADMIN_PASSWORD`).
+
+While single sign-on cannot be loaded, the form is shown in spite of this setting (see below). When the provider loads but sign-in still
+fails, for example because of a wrong client secret, set the variable to `false` and restart to use a local account.
+:::
+
+## When the identity provider is unavailable
+
+ContextCrate starts and runs whether or not the provider can be reached or the client registration is complete. Only single sign-on is
+affected:
+
+- The provider is contacted shortly after the start and, if that fails, again at a later sign-in (at most every 30 seconds). Nothing has to
+  be restarted once the provider is back.
+- The log says why, in a warning that begins with `Single sign-on is unavailable`.
+- The button leads back to the sign-in page with an error message.
+- A provider that does not answer delays the sign-in page or the button by 5 seconds at most.
+- With the form hidden, it is shown again, together with a notice that single sign-on is not available.
+
+Local accounts, API keys and the health endpoints keep working.
 
 ## HTTPS reverse proxies
 
@@ -61,7 +92,7 @@ clients that can supply those headers themselves.
 ## Self-signed or internal CA certificates
 
 If the issuer is served with a certificate ContextCrate's JVM does not already trust (common for
-internal Keycloak instances), startup fails with a `PKIX path building failed` error while
+internal Keycloak instances), single sign-on is unavailable and the log shows a `PKIX path building failed` error from
 resolving `.well-known/openid-configuration`. Prefer importing the CA into the JVM truststore.
 When that is not possible, set:
 

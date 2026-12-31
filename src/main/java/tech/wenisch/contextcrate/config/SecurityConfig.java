@@ -7,6 +7,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.*;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -14,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.SecurityFilterChain;
@@ -60,6 +62,8 @@ public class SecurityConfig {
                 a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                     .requestMatchers("/css/**", "/js/**", "/img/**", "/fonts/**", "/actuator/health/**", "/feedback/**")
                     .permitAll()
+                    // With any query: form login alone would not let /login?oidcError through, and its message would be lost.
+                    .requestMatchers("/login").permitAll()
                     // Metrics carry crate names, document titles and URIs across all crates.
                     .requestMatchers("/actuator/prometheus", "/actuator/metrics/**")
                     .hasRole("ADMIN")
@@ -94,6 +98,17 @@ public class SecurityConfig {
         // Spring selects its OAuth2/OIDC authentication provider from the requested scopes.
         // Normalize before authorization so openid also causes Spring to generate/validate nonce.
         o.clientRegistrationRepository(new OidcClientRegistrationRepository(clientRegistrations.getObject()));
+        // While the registration cannot be loaded, the button leads back with the error instead of to an error page.
+        o.withObjectPostProcessor(new ObjectPostProcessor<OAuth2AuthorizationRequestRedirectFilter>() {
+          @Override
+          public <F extends OAuth2AuthorizationRequestRedirectFilter> F postProcess(F filter) {
+            filter.setAuthenticationFailureHandler((request, response, exception) -> {
+              log.warn("OIDC login cannot start: {}", exception.getMessage());
+              response.sendRedirect("/login?oidcError");
+            });
+            return filter;
+          }
+        });
         o.loginPage("/login")
             .failureHandler((request, response, exception) -> {
               log.warn("OIDC login failed: {}", exception.getMessage());

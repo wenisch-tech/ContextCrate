@@ -120,8 +120,6 @@ class OidcLoginIntegrationTest {
         "spring.security.oauth2.client.provider.keycloak.issuer-uri=" + issuer);
     if (scopes != null) TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
         "spring.security.oauth2.client.registration.keycloak.scope=" + scopes);
-    if (!trustAll) context.register(
-        org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration.class);
     context.register(LoginTestConfiguration.class);
     context.refresh();
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(new ForwardedHeaderFilter())
@@ -345,7 +343,7 @@ class OidcLoginIntegrationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableWebSecurity
   @EnableWebMvc
-  @Import({SecurityConfig.class, OidcTrustConfig.class, KeycloakOidcUserService.class})
+  @Import({SecurityConfig.class, OidcClientConfig.class, OidcTrustConfig.class, KeycloakOidcUserService.class})
   static class LoginTestConfiguration {
     @Bean AppUserRepository users() { return mock(AppUserRepository.class); }
     @Bean CrateMemberRepository members() { return mock(CrateMemberRepository.class); }

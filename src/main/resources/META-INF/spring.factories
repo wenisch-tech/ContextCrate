@@ -1,3 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=\
-tech.wenisch.contextcrate.config.InsecureTlsEnvironmentPostProcessor,\
-tech.wenisch.contextcrate.config.OidcTrustAutoConfigurationExcluder
+tech.wenisch.contextcrate.config.InsecureTlsEnvironmentPostProcessor
