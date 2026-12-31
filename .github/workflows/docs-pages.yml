@@ -27,7 +27,10 @@ jobs:
         env:
           DOCS_URL: https://www.contextcrate.eu
           DOCS_BASE_URL: /docs/
-        run: npm run build -- --out-dir build-ftp
+        # Without clearing, the cache of the build above keeps its font addresses (/ContextCrate/...).
+        run: |
+          npx docusaurus clear
+          npm run build -- --out-dir build-ftp
       - uses: actions/upload-pages-artifact@v5
         with: { path: docs-site/build-pages }
       - name: Keep the rendered HTML for the FTP upload
