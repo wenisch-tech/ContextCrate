@@ -197,6 +197,6 @@ class McpMemoryToolsTest {
   void says_whenAStoredEntryIsStillIndexing() throws Exception {
     when(memory.store(any(), any())).thenReturn(new MemoryService.StoreResult(UUID.randomUUID(), Instant.now(), false));
 
-    assertThat(text(call("memory_store", "{\"content\":\"x\"}"))).contains("still being indexed");
+    assertThat(text(call("memory_store", "{\"content\":\"x\"}"))).contains("processed in the background");
   }
 }

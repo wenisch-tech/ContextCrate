@@ -62,8 +62,9 @@ public class McpMemoryToolCatalog {
             "statement", property("string", "The fact as one self-contained sentence."),
             "time", property("string", "current (default), past (it was so before) or ended (it just stopped).")))));
     return tool("memory_store",
-        "Store one entry in memory, word for word. Returns once the entry can be recalled, or says that it "
-            + "is still being indexed. Stored text stays until memory_forget removes it, so leave out secrets.",
+        "Store one entry in memory, word for word. Returns as soon as the entry is saved, unless the crate is set to "
+            + "wait; indexing and reading names and facts then go on in the background. Stored text stays until "
+            + "memory_forget removes it, so leave out secrets.",
         properties, List.of("content"));
   }
 

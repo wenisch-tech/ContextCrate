@@ -49,6 +49,7 @@ class EntityResolutionServiceTest {
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    settings.updateWaitForStore(crateId, true);
   }
 
   @AfterEach

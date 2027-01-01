@@ -38,6 +38,11 @@ public class MemorySettingsService {
   }
 
   @Transactional
+  public MemorySettings updateWaitForStore(UUID crateId, boolean wait) {
+    return change(crateId, value -> value.updateWaitForStore(wait));
+  }
+
+  @Transactional
   public MemorySettings updateEntitySource(UUID crateId, String source) {
     return change(crateId, value -> value.updateEntitySource(source));
   }

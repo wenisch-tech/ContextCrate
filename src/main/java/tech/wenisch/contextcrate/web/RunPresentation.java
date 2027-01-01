@@ -26,6 +26,7 @@ final class RunPresentation {
     labels.put("INDEX", "Index");
     labels.put("IMAGE_DESCRIBE", "Describe image");
     labels.put("EVALUATE", "Evaluate answer");
+    labels.put("MEMORY_READ", "Read memory entry");
     return labels;
   }
 

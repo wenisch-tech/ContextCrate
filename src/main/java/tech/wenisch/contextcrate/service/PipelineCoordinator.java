@@ -115,25 +115,37 @@ public class PipelineCoordinator {
     this(queue,mapper,crawler,null,parser,extractor,indexer,properties,metrics,null);
   }
 
+  /** Each of these waits for a model: more would leave too few workers for the indexing that recall needs. */
+  private static final int MAX_MEMORY_READS = 2;
+  private final java.util.concurrent.atomic.AtomicInteger memoryReads = new java.util.concurrent.atomic.AtomicInteger();
+  private tech.wenisch.contextcrate.memory.MemoryService memory;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setMemory(tech.wenisch.contextcrate.memory.MemoryService memory) { this.memory = memory; }
+
   @Scheduled(fixedDelayString = "${contextcrate.worker.poll-delay-ms:250}")
   public void poll() {
     for (WorkStage stage : WorkStage.values())
-      if (supports(stage) && executor.getQueue().remainingCapacity() > 0)
+      if (supports(stage) && executor.getQueue().remainingCapacity() > 0
+          && (stage != WorkStage.MEMORY_READ || memoryReads.get() < MAX_MEMORY_READS))
         queue
             .claim(stage)
             .ifPresent(
                 message -> {
                   inFlight.add(message.id());
+                  if (stage == WorkStage.MEMORY_READ) memoryReads.incrementAndGet();
                   try {
                     executor.execute(() -> {
                       try {
                         process(message);
                       } finally {
                         inFlight.remove(message.id());
+                        if (stage == WorkStage.MEMORY_READ) memoryReads.decrementAndGet();
                       }
                     });
                   } catch (RejectedExecutionException e) {
                     inFlight.remove(message.id());
+                    if (stage == WorkStage.MEMORY_READ) memoryReads.decrementAndGet();
                     queue.retry(message.id(), Duration.ZERO, "Local worker queue is full");
                   }
                 });
@@ -183,7 +195,7 @@ public class PipelineCoordinator {
           case EXTRACT -> role.equals("extractor");
           case INDEX -> role.equals("indexer");
           case IMAGE_DESCRIBE -> role.equals("parser") || role.equals("indexer");
-          case EVALUATE -> role.equals("indexer");
+          case EVALUATE, MEMORY_READ -> role.equals("indexer");
         };
   }
 
@@ -227,6 +239,10 @@ public class PipelineCoordinator {
         case EVALUATE -> {
           if (evaluation == null) throw new IllegalStateException("Evaluation worker is unavailable");
           evaluation.evaluate(crateId, payload.entityId());
+        }
+        case MEMORY_READ -> {
+          if (memory == null) throw new IllegalStateException("Memory worker is unavailable");
+          memory.read(crateId, payload.entityId());
         }
         case DISCOVERY -> {}
       }

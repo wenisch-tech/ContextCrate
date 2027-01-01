@@ -89,7 +89,7 @@ public class MemoryService {
     }
   }
 
-  /** @param indexed false when the wait for indexing ran out; the entry becomes searchable shortly */
+  /** @param indexed false while the entry is still being indexed; it becomes searchable shortly */
   public record StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated,
       List<EntityResolutionService.Resolved> entities, List<MemoryFactService.Conflict> conflicts) {
     public StoreResult(UUID id, Instant createdAt, boolean indexed, String sessionId, boolean sessionCreated,
@@ -200,6 +200,7 @@ public class MemoryService {
 
   // Deliberately not transactional: the rows must be committed before indexing can see them, and waiting for the
   // index must not hold a database connection.
+  // Unless the crate waits, this returns once the entry is saved; indexing and reading it happen on the queue.
   public StoreResult store(UUID crateId, StoreRequest request) {
     requireMemory(crateId, CrateMember.Role.EDITOR);
     validate(request);
@@ -208,6 +209,7 @@ public class MemoryService {
     var strategy = strategies.get(strategyName);
     if (strategy == null) throw new IllegalStateException("Unknown memory strategy " + strategyName);
     boolean sessionsOn = settings.current(crateId).isSessionsEnabled();
+    boolean wait = settings.current(crateId).isWaitForStore();
     boolean sessionCreated = false;
     // A new conversation (sessions on, no id yet) may legitimately repeat what another one said.
     String sentSession = request.sessionId() == null || request.sessionId().isBlank() ? "" : request.sessionId();
@@ -229,8 +231,10 @@ public class MemoryService {
         id = stable("memory-content:" + crateId + ":" + i + ":"
             + Hashing.sha256(sentSession + "\0" + (record.role() == null ? "" : record.role()) + "\0" + record.content()));
       else id = UUID.randomUUID();
-      StoreResult saved = save(crateId, id, record);
-      var resolved = understand(crateId, id, saved.createdAt(), record);
+      StoreResult saved = save(crateId, id, record, wait);
+      // Not waiting, only an entry stored before can have names already.
+      var resolved = wait ? understand(crateId, id, saved.createdAt(), record) : entities.mentionsOf(crateId, id);
+      if (!wait) readLater(crateId, id, record);
       if (result == null)
         result = new StoreResult(saved.id(), saved.createdAt(), saved.indexed(), sessionId, sessionCreated, resolved,
             facts.active(crateId) ? facts.conflictsFor(crateId, List.of(id)) : List.of());
@@ -238,6 +242,32 @@ public class MemoryService {
     summaries.onStored(crateId, sessionId);
     metrics.time("memory.store.duration", crateId, System.nanoTime() - started);
     return result;
+  }
+
+  /** What the agent sent along with an entry, kept for the background reading. */
+  private record Stated(List<EntityResolutionService.EntityInput> entities, List<MemoryExtractionService.FactInput> facts) {}
+
+  /** Queues the reading of names and facts; the queue keeps it across restarts. */
+  private void readLater(UUID crateId, UUID id, StoreRequest request) {
+    if ("off".equals(settings.current(crateId).getEntitySource())) return;
+    if (entities.done(id) && (!facts.active(crateId) || facts.done(id))) return;
+    jdbc.update("update normalized_document set memory_stated = ? where id = ?",
+        mapper.writeValueAsString(new Stated(request.entities(), request.facts())), id);
+    UUID runId = documents.findByIdAndCrateId(id, crateId).orElseThrow().getRunId();
+    // A new key each time: storing an entry again repeats a reading that failed.
+    queue.publish(PipelineMessage.create(crateId, WorkStage.MEMORY_READ, IngestionService.payload(crateId, runId, id),
+        runId, crateId + ":memory-read:" + UUID.randomUUID(), INDEX_PRIORITY));
+  }
+
+  /** The queued half of a store call that did not wait. Called by the pipeline, which has no user. */
+  public void read(UUID crateId, UUID id) {
+    var document = documents.findByIdAndCrateId(id, crateId).filter(MemoryService::isEntry).orElse(null);
+    if (document == null) return; // forgotten meanwhile
+    var entry = entry(document);
+    String json = jdbc.queryForObject("select memory_stated from normalized_document where id = ?", String.class, id);
+    var stated = json == null ? new Stated(List.of(), List.of()) : mapper.readValue(json, Stated.class);
+    understand(crateId, id, document.getCreatedAt(), new StoreRequest(entry.content(), entry.sessionId(), entry.role(),
+        entry.tags(), null, entry.clientTimestamp(), stated.entities(), stated.facts()));
   }
 
   /** Resolves the names and records the facts of a saved entry; at most one model call for both. Fail-open. */
@@ -301,7 +331,7 @@ public class MemoryService {
     return wordings;
   }
 
-  private StoreResult save(UUID crateId, UUID id, StoreRequest record) {
+  private StoreResult save(UUID crateId, UUID id, StoreRequest record, boolean wait) {
     Written written;
     try {
       written = transaction.execute(status -> write(crateId, id, record));
@@ -313,8 +343,8 @@ public class MemoryService {
       queue.publish(PipelineMessage.create(crateId, WorkStage.INDEX,
           IngestionService.payload(crateId, written.runId(), id), written.runId(),
           crateId + ":memory-index:" + written.runId(), INDEX_PRIORITY));
-    boolean indexed = awaitIndexed(id);
-    if (!indexed) metrics.count("memory.store.wait_timeouts", crateId);
+    boolean indexed = wait ? awaitIndexed(id) : documents.existsByIdAndIndexedTrue(id);
+    if (wait && !indexed) metrics.count("memory.store.wait_timeouts", crateId);
     return new StoreResult(id, written.createdAt(), indexed);
   }
 

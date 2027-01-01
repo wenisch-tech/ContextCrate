@@ -144,7 +144,7 @@ with an error. The document endpoints never list these tools.
 
 | Tool | Role | Arguments | Returns |
 | --- | --- | --- | --- |
-| `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp`, `entities` (`name`, `type`, `context`), `facts` (`subject`, `field`, `value`, `predicate`, `object`, `statement`, `time`) | `id`, `createdAt`, `indexed`, `entities` with their status |
+| `memory_store` | Editor | `content` (required), `sessionId`, `role`, `tags`, `idempotencyKey`, `timestamp`, `entities` (`name`, `type`, `context`), `facts` (`subject`, `field`, `value`, `predicate`, `object`, `statement`, `time`) | `id`, `createdAt`, `indexed`; `entities` and `conflicts` when the crate [waits](../features/agent-memory.md#what-is-stored) |
 | `memory_recall` | Viewer | `query` (required in smart mode, ignored in the others), `sessionId`, `limit` (8, max 25, smart mode only), `mode` (`lexical`, `semantic`, `hybrid`, `fusion`) | Matching passages verbatim with `id`, `createdAt`, score and `[n]` markers, after [known facts](../features/agent-memory.md#records-in-recall) when facts are on and [connections](../features/agent-memory.md#following-connections) |
 | `memory_get` | Viewer | `id` | The whole entry with its metadata |
 | `memory_list` | Viewer | `limit` (25, max 200), `offset`, `order` (`newest`, `oldest`) | `id`, `createdAt`, first 200 characters, and the true total |
@@ -152,6 +152,9 @@ with an error. The document endpoints never list these tools.
 | `memory_resolve_entity` | Editor | `mentionId` (required), `entityId` or `createNew` | The linked entity of a pending name; see [name resolution](../features/agent-memory.md#name-resolution) |
 | `memory_resolve_conflict` | Editor | `conflictId` (required), `currentFactId` or `bothTrue` | The resolved conflict; see [facts](../features/agent-memory.md#facts-and-conflicting-information) |
 | `memory_facts` | Viewer | `entity` (a name or alias; empty or `user` for the user), `hops` (1 to 5) | Current facts, [connections](../features/agent-memory.md#following-connections) and history |
+
+`memory_store` returns as soon as the entry is saved. Indexing and the reading of names and facts follow in the background,
+unless the crate is set to [wait for processing](../features/agent-memory.md#what-is-stored).
 
 `idempotencyKey` makes a retried call return the existing entry instead of storing a duplicate. `memory_recall`
 returns at most 40,000 characters and says when it left entries out.

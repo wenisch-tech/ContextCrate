@@ -125,6 +125,7 @@ public class CrateSettingsApiController {
     memory.updateMode(crateId,r.memoryMode()==null?c.getMode():r.memoryMode(),r.memoryLastK()==null?c.getLastK():r.memoryLastK());
     if(r.tokenBudget()!=null||r.tokenizer()!=null)memory.updateTokens(crateId,r.tokenBudget()==null?c.getTokenBudget():r.tokenBudget(),r.tokenizer()==null?c.getTokenizer():r.tokenizer());
     if(r.sessionsEnabled()!=null)memory.updateSessions(crateId,r.sessionsEnabled());
+    if(r.waitForStore()!=null)memory.updateWaitForStore(crateId,r.waitForStore());
     if(r.entitySource()!=null)memory.updateEntitySource(crateId,r.entitySource());
     if(r.factsEnabled()!=null)memory.updateFacts(crateId,r.factsEnabled());
     if(r.relationsEnabled()!=null||r.hopDepth()!=null||r.maxPaths()!=null)
@@ -150,7 +151,7 @@ public class CrateSettingsApiController {
     var c=memory.current(crateId);var shared=rag.current(crateId);
     return new MemorySettingsView(c.getMode(),c.getLastK(),c.getTokenBudget(),c.getTokenizer(),MemorySettings.TOKENIZERS,c.isSessionsEnabled(),
         memorySummary.view(crateId),c.getEntitySource(),c.isFactsEnabled(),c.isRelationsEnabled(),c.getHopDepth(),c.getMaxPaths(),
-        shared.getRetrievalMode(),shared.getRetrievalStrategy(),shared.getPropositionFailurePolicy(),shared.getFusionVectorWeight(),shared.getIndexingMaxParallelRequests());
+        shared.getRetrievalMode(),shared.getRetrievalStrategy(),shared.getPropositionFailurePolicy(),shared.getFusionVectorWeight(),shared.getIndexingMaxParallelRequests(),c.isWaitForStore());
   }
   private tech.wenisch.contextcrate.memory.MemorySettingsService memory;
   @org.springframework.beans.factory.annotation.Autowired void setMemorySettings(tech.wenisch.contextcrate.memory.MemorySettingsService value){this.memory=value;}
@@ -161,9 +162,9 @@ public class CrateSettingsApiController {
   /** The summary memory settings of a request; null fields keep the stored value. The API key is write-only. */
   public record MemorySummaryRequest(Boolean enabled,Integer triggerMessages,UUID sharedModelId,String baseUrl,String model,String apiKey,Integer timeoutSeconds){}
   public record MemorySettingsRequest(String memoryMode,Integer memoryLastK,Integer tokenBudget,String tokenizer,Boolean sessionsEnabled,MemorySummaryRequest summary,String entitySource,Boolean factsEnabled,
-      Boolean relationsEnabled,Integer hopDepth,Integer maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,Double fusionVectorWeight,Integer indexingMaxParallelRequests){}
+      Boolean relationsEnabled,Integer hopDepth,Integer maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,Double fusionVectorWeight,Integer indexingMaxParallelRequests,Boolean waitForStore){}
   public record MemorySettingsView(String memoryMode,int memoryLastK,int tokenBudget,String tokenizer,java.util.List<String> tokenizers,boolean sessionsEnabled,tech.wenisch.contextcrate.memory.MemorySummarySettingsService.View summary,String entitySource,boolean factsEnabled,
-      boolean relationsEnabled,int hopDepth,int maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,double fusionVectorWeight,int indexingMaxParallelRequests){}
+      boolean relationsEnabled,int hopDepth,int maxPaths,String retrievalMode,String retrievalStrategy,String propositionFailurePolicy,double fusionVectorWeight,int indexingMaxParallelRequests,boolean waitForStore){}
   /** Answer feedback: ratings, feedback-weighted retrieval and periodic enrichment. Takes effect immediately. */
   @PutMapping("/rag/feedback")
   public RagSettings updateFeedback(@PathVariable UUID crateId,@RequestBody FeedbackSettingsRequest r){

@@ -30,6 +30,7 @@ import tech.wenisch.contextcrate.service.CrateService;
     })
 @ActiveProfiles("test")
 class MemoryPagesTest {
+  @Autowired tech.wenisch.contextcrate.memory.MemorySettingsService waiting;
   @Autowired org.springframework.web.context.WebApplicationContext context;
   MockMvc mvc;
   @Autowired MemoryService memory;
@@ -45,6 +46,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     var saved = mvc.perform(post("/crates/" + crateId + "/settings/memory").with(authentication(auth)).with(csrf())
         .param("memoryMode", "full").param("memoryLastK", "4").param("sessionsEnabled", "true").param("summaryEnabled", "true")
         .param("summaryTriggerMessages", "5")).andReturn().getResponse();
@@ -73,6 +75,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID crateId = crates.create("Names", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     for (String name : List.of("Anna Müller", "Anna"))
       memory.store(crateId, new MemoryService.StoreRequest(name + " called", null, null, null, null, null,
           List.of(new EntityResolutionService.EntityInput(name, "PERSON", null))));
@@ -97,6 +100,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID crateId = crates.create("Facts", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     for (String diet : List.of("vegetarian", "eats meat"))
       memory.store(crateId, new MemoryService.StoreRequest("diet " + diet, null, null, null, null, null, List.of(),
           List.of(new MemoryExtractionService.FactInput("user", "diet", diet, "", "current"))));
@@ -141,6 +145,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID crateId = crates.create("Window", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     mvc.perform(post("/crates/" + crateId + "/settings/memory").with(authentication(auth)).with(csrf())
         .param("memoryMode", "token-budget").param("memoryTokenBudget", "100").param("memoryTokenizer", "cl100k_base")
         .param("sessionsEnabled", "true"));
@@ -164,6 +169,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID memoryCrate = crates.create("Settings", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(memoryCrate, true);
     UUID ragCrate = crates.create("Documents", null).getId();
 
     var settings = page(auth, "/crates/" + memoryCrate + "/settings").getContentAsString();
@@ -207,6 +213,7 @@ class MemoryPagesTest {
     var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     SecurityContextHolder.getContext().setAuthentication(auth);
     UUID crateId = crates.create("Connections", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     for (var said : List.of(List.of("Anna", "works on", "Falcon"), List.of("Bob", "works", "Heron")))
       memory.store(crateId, new MemoryService.StoreRequest(String.join(" ", said), null, null, null, null, null,
           List.of(new EntityResolutionService.EntityInput(said.get(0), "PERSON", null)),

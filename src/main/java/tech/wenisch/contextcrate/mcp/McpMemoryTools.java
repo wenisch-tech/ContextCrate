@@ -87,7 +87,7 @@ public class McpMemoryTools implements McpToolSet {
     structured.put("createdAt", stored.createdAt().toString());
     structured.put("indexed", stored.indexed());
     String text = "Stored entry " + stored.id() + "."
-        + (stored.indexed() ? "" : " It is still being indexed and can be recalled shortly.");
+        + (stored.indexed() ? "" : " It is saved and is being processed in the background; it can be recalled shortly.");
     if (stored.sessionId() != null) {
       structured.put("sessionId", stored.sessionId());
       structured.put("sessionCreated", stored.sessionCreated());

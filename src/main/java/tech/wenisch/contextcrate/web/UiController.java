@@ -1058,6 +1058,7 @@ public class UiController {
   String saveMemorySettings(@PathVariable UUID crateId, @RequestParam(defaultValue = "smart") String memoryMode,
       @RequestParam(defaultValue = "6") int memoryLastK, @RequestParam(defaultValue = "4000") int memoryTokenBudget,
       @RequestParam(defaultValue = "o200k_base") String memoryTokenizer, @RequestParam(defaultValue = "false") boolean sessionsEnabled,
+      @RequestParam(defaultValue = "false") boolean memoryWaitForStore,
       @RequestParam(defaultValue = "false") boolean summaryEnabled,
       @RequestParam(defaultValue = "10") int summaryTriggerMessages,
       @RequestParam(defaultValue = "") String summaryModelChoice, @RequestParam(defaultValue = "") String summaryBaseUrl,
@@ -1090,6 +1091,7 @@ public class UiController {
       memorySettings.updateMode(crateId, memoryMode, memoryLastK);
       memorySettings.updateTokens(crateId, memoryTokenBudget, memoryTokenizer);
       memorySettings.updateSessions(crateId, sessionsEnabled);
+      memorySettings.updateWaitForStore(crateId, memoryWaitForStore);
       memorySettings.updateEntitySource(crateId, memoryEntitySource);
       memorySettings.updateFacts(crateId, memoryFactsEnabled);
       boolean connected = memorySettings.current(crateId).isRelationsEnabled();

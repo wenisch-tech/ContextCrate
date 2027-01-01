@@ -60,6 +60,7 @@ class MemoryRelationsTest {
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    settings.updateWaitForStore(crateId, true);
     // Names, facts and connections come from the calls, so that only predicate comparisons reach the model.
     settings.updateEntitySource(crateId, "agent");
   }

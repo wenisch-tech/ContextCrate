@@ -394,6 +394,7 @@ public class CratePortableService {
     memorySettings.updateTokens(crateId, m.path(own ? "tokenBudget" : "memoryTokenBudget").asInt(4000),
         textOr(m, own ? "tokenizer" : "memoryTokenizer", "o200k_base"));
     memorySettings.updateSessions(crateId, m.path(own ? "sessionsEnabled" : "memorySessionsEnabled").asBoolean(false));
+    memorySettings.updateWaitForStore(crateId, m.path("waitForStore").asBoolean(false));
     memorySettings.updateEntitySource(crateId, textOr(m, own ? "entitySource" : "memoryEntitySource", "both"));
     memorySettings.updateFacts(crateId, m.path(own ? "factsEnabled" : "memoryFactsEnabled").asBoolean(false));
     memorySettings.updateConnections(crateId, own && m.path("relationsEnabled").asBoolean(false),

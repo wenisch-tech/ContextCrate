@@ -20,6 +20,7 @@
       <th:block th:if="${crate.kind.name() == 'MEMORY'}">
       <p class="settings-nav__group">Agent memory</p>
       <a href="#memory" :class="{'active':active==='memory'}">Recall</a>
+      <a href="#memory-storing" :class="{'active':active==='memory-storing'}">Storing</a>
       <a href="#memory-conversations" :class="{'active':active==='memory-conversations'}">Sessions &amp; summary</a>
       <a href="#memory-names" :class="{'active':active==='memory-names'}">Names &amp; facts</a>
       <a href="#memory-connections" :class="{'active':active==='memory-connections'}">Connections</a>
@@ -327,6 +328,13 @@
               <input class="input" id="memory-last-k" name="memoryLastK" type="number" min="1" max="100" th:value="${memory.lastK}">
               <p class="field-help">Between 1 and 100. One entry is one stored message.</p>
             </div>
+          </div>
+        </section>
+
+        <section id="memory-storing" class="panel scroll-mt-24">
+          <div class="panel-header"><div><h2 class="settings-title">Storing</h2><p class="settings-hint">When an agent gets the answer to what it stores.</p></div></div>
+          <div class="panel-body space-y-4">
+            <div class="setting-row"><label for="memory-wait"><strong>Wait for processing</strong><span>Off: storing returns as soon as the entry is saved; indexing and reading names and facts follow in the background. On: the agent waits for both and is told at once about unclear names and conflicting facts.</span></label><span class="switch"><input type="checkbox" id="memory-wait" name="memoryWaitForStore" value="true" th:checked="${memory.waitForStore}"><span></span></span></div>
           </div>
         </section>
 

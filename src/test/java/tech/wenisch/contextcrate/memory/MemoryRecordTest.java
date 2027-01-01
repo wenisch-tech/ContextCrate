@@ -38,6 +38,7 @@ import tech.wenisch.contextcrate.service.CrateService;
     })
 @ActiveProfiles("test")
 class MemoryRecordTest {
+  @Autowired tech.wenisch.contextcrate.memory.MemorySettingsService waiting;
   @Autowired MemoryService memory;
   @Autowired MemoryRecordService records;
   @Autowired MemoryRecordFinder finder;
@@ -53,6 +54,7 @@ class MemoryRecordTest {
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    waiting.updateWaitForStore(crateId, true);
     user = records.records(crateId, "", "USER", "name").getFirst().id();
   }
 

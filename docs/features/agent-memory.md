@@ -59,13 +59,23 @@ One entry is one document whose body is exactly the text received. `sessionId`, 
 the writing key are kept as metadata; they are returned with the entry but cannot be searched or filtered. An entry up
 to 1,500 characters is one chunk; a longer one is split with 200 characters of overlap.
 
-`memory_store` waits until the entry is searchable. If indexing takes longer than the wait, it returns
-`indexed: false` and the entry appears shortly.
+`memory_store` returns as soon as the entry is saved, with `indexed: false`. Indexing, and reading
+[names](#name-resolution) and [facts](#facts-and-conflicting-information), follow in the background on the pipeline queue, so they survive a
+restart. The entry can be read at once with `memory_get`, `memory_list` and the recall modes that read the log; a smart
+search finds it once it is indexed, usually within moments.
+
+**Settings → Storing → Wait for processing** (API: `waitForStore` in `settings/memory`, off by default) makes the agent
+wait for both. The call then returns once the entry is searchable and reports unclear names and conflicting facts. If
+indexing takes longer than the wait, it still returns `indexed: false`.
+
+Without waiting, `memory_store` cannot report what is only found out later: open conflicts appear in the next
+`memory_recall`, and unclear names on the **Memory** page and in `memory_get`, so the agent does not ask about a name by
+itself.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `contextcrate.memory.max-entry-characters` | `64000` | Longer entries are rejected. |
-| `contextcrate.memory.store-wait-ms` | `10000` | How long `memory_store` waits for indexing. |
+| `contextcrate.memory.store-wait-ms` | `10000` | How long `memory_store` waits for indexing when the crate is set to wait. |
 
 ## Writing the same thing twice
 
@@ -96,13 +106,13 @@ For each name:
 4. No candidate, or all different: a new entity. Exactly one *same*: linked, and the spelling is learned as an alias.
    Otherwise the name stays **pending**. Without an answer model, only a single equal name is linked.
 
-A pending name never delays or blocks the entry. `memory_store` tells the agent to ask the user, who is meant is
+A pending name never delays or blocks the entry. A `memory_store` that [waits](#what-is-stored) tells the agent to ask the user, who is meant is
 recorded with `memory_resolve_entity`, and open questions are also listed on the **Memory** page (REST:
 `GET /api/v1/crates/{crateId}/memory/entities` and
 `POST /api/v1/crates/{crateId}/memory/entity-mentions/{mentionId}/resolve` with `entityId` or `createNew`).
 
-Model errors never fail a store; repeating the call tries again. Resolution runs while the agent waits, so model calls
-add to the time of `memory_store`, and entry text is sent to the answer model. Recall does not filter or rank entries by
+Model errors never fail a store; repeating the call tries again. Model calls add to the time of `memory_store` only when
+the crate waits for processing. Entry text is sent to the answer model either way. Recall does not filter or rank entries by
 entity, two existing entities cannot be merged by hand, and entries stored earlier are not processed. Recall does look up the
 names in the query to add [their facts](#records-in-recall).
 
@@ -130,7 +140,7 @@ and each field has a policy:
 - **Loose facts** are compared in the background with the other loose facts about the same subject (at most 20). The
   model may merge them, retire the older one or open a conflict. Unclear answers change nothing. This judgement can be
   wrong; field facts are compared without a model.
-- `memory_store` and `memory_recall` report open conflicts and tell the agent to ask. The answer is recorded with
+- `memory_recall`, and a `memory_store` that waits, report open conflicts and tell the agent to ask. The answer is recorded with
   `memory_resolve_conflict`, or on the **Memory** page, whose [records](#records-what-is-known-about-a-name) show facts and their history. `memory_facts` returns
   what is and was true about someone.
 - `memory_recall` adds a block of known facts and marks entries that say something outdated. In token window mode a
@@ -361,7 +371,7 @@ neither was measured.
 
 ### Store latency
 
-1,000 sequential `memory_store` calls:
+1,000 sequential `memory_store` calls, each waiting for indexing:
 
 | Backend | Median | 95th percentile | Maximum | Wait timeouts | Index size |
 | --- | --- | --- | --- | --- | --- |

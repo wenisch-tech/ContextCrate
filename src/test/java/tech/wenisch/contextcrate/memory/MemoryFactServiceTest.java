@@ -57,6 +57,7 @@ class MemoryFactServiceTest {
         new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     jdbc.update("update memory_fact set compared = true");
     crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    settings.updateWaitForStore(crateId, true);
   }
 
   @AfterEach
@@ -75,6 +76,22 @@ class MemoryFactServiceTest {
   private MemoryService.StoreResult store(String content, MemoryExtractionService.FactInput... stated) {
     return memory.store(crateId,
         new MemoryService.StoreRequest(content, null, "user", null, null, null, List.of(), List.of(stated)));
+  }
+
+  @Test
+  void aStoreThatDoesNotWaitReadsNamesAndFactsFromTheQueue() throws Exception {
+    settings.updateWaitForStore(crateId, false);
+
+    var stored = memory.store(crateId, new MemoryService.StoreRequest("I live in Berlin, as Anna does", null, "user", null,
+        null, null, List.of(new EntityResolutionService.EntityInput("Anna", "PERSON", "a friend")),
+        List.of(fact("residence", "Berlin"))));
+
+    assertThat(stored.entities()).isEmpty();
+    assertThat(memory.get(crateId, stored.id()).content()).isEqualTo("I live in Berlin, as Anna does");
+    long until = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+    while (mine().isEmpty() && System.nanoTime() < until) Thread.sleep(50);
+    assertThat(mine()).singleElement().satisfies(f -> assertThat(f.value()).isEqualTo("Berlin"));
+    assertThat(memory.entitiesOf(crateId, stored.id())).extracting(EntityResolutionService.Resolved::name).contains("Anna");
   }
 
   private List<MemoryFactService.Fact> mine() {

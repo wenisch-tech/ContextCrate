@@ -37,6 +37,9 @@ public class MemorySettings {
   /** The most connection lines one recall adds. */
   @Column(name = "max_paths", nullable = false) private int maxPaths = DEFAULT_PATHS;
 
+  /** memory_store answers once the entry is indexed and its names and facts are read, not as soon as it is saved. */
+  @Column(name = "wait_for_store", nullable = false) private boolean waitForStore;
+
   protected MemorySettings() {}
   public MemorySettings(UUID crateId) { this.crateId = crateId; }
 
@@ -68,6 +71,10 @@ public class MemorySettings {
   }
 
   public void updateSessions(boolean enabled) { this.sessionsEnabled = enabled; }
+
+  public boolean isWaitForStore() { return waitForStore; }
+
+  public void updateWaitForStore(boolean wait) { this.waitForStore = wait; }
 
   public void updateEntitySource(String source) {
     if (source == null || !ENTITY_SOURCES.contains(source))

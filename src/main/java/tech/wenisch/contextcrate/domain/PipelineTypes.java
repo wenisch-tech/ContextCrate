@@ -34,7 +34,9 @@ public final class PipelineTypes {
     /** Describes one image with a vision model (opt-in per crate). */
     IMAGE_DESCRIBE,
     /** Scores one answer with the judge model (RAG evaluation, opt-in per crate). */
-    EVALUATE
+    EVALUATE,
+    /** Reads the names and facts of a memory entry whose store call did not wait. */
+    MEMORY_READ
   }
 
   public enum ExtractionType {

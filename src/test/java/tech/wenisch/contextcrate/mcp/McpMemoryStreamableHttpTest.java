@@ -68,6 +68,14 @@ class McpMemoryStreamableHttpTest {
     return client.callTool(McpSchema.CallToolRequest.builder().name(tool).arguments(arguments).build());
   }
 
+  private static void await(java.util.function.BooleanSupplier done) {
+    long until = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+    while (!done.getAsBoolean()) {
+      assertThat(System.nanoTime()).as("done in time").isLessThan(until);
+      java.util.concurrent.locks.LockSupport.parkNanos(50_000_000);
+    }
+  }
+
   private static String text(McpSchema.CallToolResult result) {
     return ((McpSchema.TextContent) result.content().getFirst()).text();
   }
@@ -86,7 +94,9 @@ class McpMemoryStreamableHttpTest {
       assertThat(stored.isError()).isFalse();
       String id = String.valueOf(((Map<?, ?>) stored.structuredContent()).get("id"));
 
-      assertThat(text(call(viewer, "memory_recall", Map.of("query", "launch")))).contains("The launch is on Friday.");
+      // The store did not wait: the entry can be read at once and is found once the queue has indexed it.
+      assertThat(((Map<?, ?>) stored.structuredContent()).get("indexed")).isEqualTo(false);
+      await(() -> text(call(viewer, "memory_recall", Map.of("query", "launch"))).contains("The launch is on Friday."));
       assertThat(text(call(viewer, "memory_get", Map.of("id", id)))).contains("The launch is on Friday.");
       assertThat(text(call(viewer, "memory_list", Map.of()))).contains("Memory holds 1 entries");
 

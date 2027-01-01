@@ -43,6 +43,7 @@ class MemoryServiceTest {
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     crateId = crates.create("Memory", null, null, Crate.Kind.MEMORY).getId();
+    ragSettings.updateWaitForStore(crateId, true);
   }
 
   @AfterEach
