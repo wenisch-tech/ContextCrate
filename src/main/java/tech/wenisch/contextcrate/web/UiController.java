@@ -145,8 +145,32 @@ public class UiController {
     this.dashboardSummary = value;
   }
 
+  private tech.wenisch.contextcrate.mcp.McpMemoryToolCatalog memoryTools;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setMemoryTools(tech.wenisch.contextcrate.mcp.McpMemoryToolCatalog value) {
+    this.memoryTools = value;
+  }
+
+  /** The address an agent connects to, as the visitor reaches this server (forwarded headers are applied). */
+  private static void memoryAddress(UUID crateId, Model model) {
+    var base = org.springframework.web.servlet.support.ServletUriComponentsBuilder.fromCurrentContextPath();
+    model.addAttribute("memoryUrl", base.cloneBuilder().path("/api/v1/crates/{id}/memory/mcp").buildAndExpand(crateId).toUriString());
+    model.addAttribute("serverOrigin", base.replacePath(null).build().toUriString());
+  }
+
+  @GetMapping("/memory/connect")
+  String memoryConnect(@PathVariable UUID crateId, Model model) {
+    access.require(crateId, CrateMember.Role.VIEWER);
+    ((tech.wenisch.contextcrate.domain.Crate) model.getAttribute("crate")).requireMemory();
+    memoryAddress(crateId, model);
+    model.addAttribute("instructions", memoryTools.instructions());
+    return "memory-connect";
+  }
+
   @GetMapping({"", "/"})
   String dashboard(@PathVariable UUID crateId, Model model) {
+    memoryAddress(crateId, model);
     model.addAttribute("properties", properties);
     model.addAttribute("liveSnapshot", liveView.snapshot(crateId, null));
     model.addAttribute("overview", dashboardSummary.overview(

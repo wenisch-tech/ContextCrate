@@ -25,7 +25,7 @@
             <i th:attr="data-lucide=${group.icon}" class="size-5"></i>
             <span><b th:text="${group.label}"></b><small th:text="|${group.documents} ${group.documents == 1 ? 'document' : 'documents'}, ${group.sources} ${group.sources == 1 ? 'source' : 'sources'}|"></small><small class="ov-state" th:text="${group.state}"></small></span>
           </a>
-          <div class="ov-node" th:if="${overview.memory}"><i data-lucide="brain" class="size-5"></i><span><b>Agent memory</b><small>Entries arrive over MCP</small><code th:text="|/api/v1/crates/${crate.id}/memory/mcp|"></code></span></div>
+          <div class="ov-node" th:if="${overview.memory}"><i data-lucide="brain" class="size-5"></i><span><b>Agent memory</b><small>Entries arrive over MCP</small><code x-data="address" th:data-origin="${serverOrigin}" th:text="${memoryUrl}"></code><a class="mt-1 text-xs underline" th:href="@{/crates/{id}/memory/connect(id=${crate.id})}">How to connect</a></span></div>
           <p class="ov-empty" th:if="${!overview.memory and overview.sources.empty}">Websites, Git, S3 buckets and Nextcloud folders appear here once connected.</p>
         </div>
 

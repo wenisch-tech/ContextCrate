@@ -139,7 +139,8 @@ Choose transport "Streamable HTTP", point it at
 ## Memory endpoint
 
 `/api/v1/crates/{crateId}/memory/mcp` serves [agent memory](../features/agent-memory.md). Connecting needs Viewer
-access; `memory_store`, `memory_forget` and the two `memory_resolve_…` tools need Editor. A crate that is not a memory crate answers every tool call
+access (see [how to connect Claude, ChatGPT, Gemini and other clients](../features/agent-memory.md#connect-an-agent));
+`memory_store`, `memory_forget` and the two `memory_resolve_…` tools need Editor. A crate that is not a memory crate answers every tool call
 with an error. The document endpoints never list these tools.
 
 | Tool | Role | Arguments | Returns |

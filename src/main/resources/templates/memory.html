@@ -8,7 +8,8 @@
     <div><h1>Memory</h1>
       <p><th:block th:text="${sessions.size()}"></th:block> <th:block th:text="${sessions.size() == 1 ? 'session' : 'sessions'}"></th:block>.
         Recall mode: <strong th:text="${memoryMode == 'last-k' ? 'Last K turns' : (memoryMode == 'full' ? 'Full' : (memoryMode == 'token-budget' ? 'Token window' : 'Smart'))}"></strong>,
-        sessions <strong th:text="${sessionsEnabled ? 'on' : 'off'}"></strong><th:block th:if="${summaryEnabled and memoryMode != 'smart'}">, summary memory <strong>on</strong></th:block>.</p></div>
+        sessions <strong th:text="${sessionsEnabled ? 'on' : 'off'}"></strong><th:block th:if="${summaryEnabled and memoryMode != 'smart'}">, summary memory <strong>on</strong></th:block>.
+        <a class="underline" th:href="@{/crates/{id}/memory/connect(id=${crate.id})}">How to connect an agent</a></p></div>
     <a class="ov-btn" th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}" th:href="@{/crates/{id}/settings(id=${crate.id})} + '#memory'"><i data-lucide="settings-2" class="size-4"></i>Memory settings</a>
   </div>
   <div class="alert-info mb-4" role="status" th:if="${param.saved != null}">Saved.</div>

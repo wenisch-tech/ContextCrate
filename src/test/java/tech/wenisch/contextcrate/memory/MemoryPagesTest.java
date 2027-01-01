@@ -206,6 +206,25 @@ class MemoryPagesTest {
   }
 
   @Test
+  void theFullAddressAndHowToConnectAreShown() throws Exception {
+    mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+        .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+    String email = jdbc.queryForObject("select email from app_user where role = 'ADMIN' fetch first 1 rows only", String.class);
+    var auth = new UsernamePasswordAuthenticationToken(email, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    UUID crateId = crates.create("Connect", null, null, Crate.Kind.MEMORY).getId();
+    String address = "https://app.example.com/api/v1/crates/" + crateId + "/memory/mcp";
+
+    var dashboard = page(auth, "https://app.example.com:443/crates/" + crateId).getContentAsString();
+    assertThat(dashboard).contains(address, "data-origin=\"https://app.example.com\"",
+        "href=\"/crates/" + crateId + "/memory/connect\"");
+    var connect = page(auth, "https://app.example.com:443/crates/" + crateId + "/memory/connect");
+    assertThat(connect.getStatus()).as(connect.getContentAsString()).isEqualTo(200);
+    assertThat(connect.getContentAsString()).contains(address, "claude mcp add", "config.toml", "mcp_config.json", "Open WebUI", ".hermes/config.yaml",
+        "This is your long-term memory", "/crates/" + crateId + "/api-keys");
+  }
+
+  @Test
   void connectionsAreShownConnectedAskedAboutAndMerged() throws Exception {
     mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
         .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();

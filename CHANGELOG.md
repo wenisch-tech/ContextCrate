@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **How to connect an agent.** A memory crate's Overview now shows the full MCP address, and **How to connect** opens a page with the steps and the prompt for Claude, Claude Code, ChatGPT and Codex, Google's tools, Cursor, VS Code, Open WebUI, Hermes Agent and other clients. The documentation says which of them cannot be connected with an API key.
 - **Changed: `memory_store` no longer waits.** It returns as soon as the entry is saved; indexing and the reading of names and facts follow in the background. A memory crate that should report unclear names and conflicts in the same call can switch on **Settings → Storing → Wait for processing** (`waitForStore`), which behaves as before. See Features → Agent memory.
 - **Automatic sign-in.** `CONTEXTCRATE_SECURITY_OIDC_AUTO_LOGIN` sends visitors straight to the identity provider when it is the only one configured. Signing out now leads to a separate signed-out page instead of the sign-in page.
 - **An unavailable identity provider no longer stops ContextCrate.** With OIDC enabled, an unreachable or wrongly configured provider used to stop the application at startup. It now starts, single sign-on is retried at sign-in, the log says why it fails, and a hidden local login form comes back meanwhile. See Operations → OIDC.

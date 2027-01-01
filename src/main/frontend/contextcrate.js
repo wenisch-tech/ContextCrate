@@ -324,6 +324,27 @@ Alpine.data('overviewRefresh', () => ({
   }
 }));
 
+// A text to copy that names this server. The page is rendered with the address the server believes it has, which behind a
+// proxy may not be the one in the visitor's address bar; the marked element gets that one.
+Alpine.data('address', () => ({
+  copied: false,
+  target() { return this.$root.querySelector('[data-origin]') ?? this.$root; },
+  init() {
+    const target = this.target();
+    const server = target.dataset.origin;
+    if (server && server !== location.origin) target.textContent = target.textContent.split(server).join(location.origin);
+  },
+  async copy() {
+    try {
+      await navigator.clipboard.writeText(this.target().textContent);
+      this.copied = true;
+      setTimeout(() => { this.copied = false; }, 2000);
+    } catch {
+      getSelection().selectAllChildren(this.target()); // no clipboard without HTTPS: leave it selected
+    }
+  }
+}));
+
 Alpine.data('providerFields', (embedding, reranking, strategy) => ({
   embedding, reranking, strategy
 }));

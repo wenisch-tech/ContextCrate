@@ -1,0 +1,136 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><head><th:block th:replace="~{fragments :: head('Connect an agent')}"></th:block></head>
+<body class="app-shell">
+<aside th:replace="~{fragments :: sidebar}"></aside><div th:replace="~{fragments :: overlay}"></div>
+<div class="app-main"><header th:replace="~{fragments :: topbar('Connect an agent')}"></header><div th:replace="~{fragments :: elevation}"></div>
+<main class="ov">
+<div class="ov-wrap ov-page">
+  <nav class="ov-crumbs" aria-label="Breadcrumb"><a th:href="@{/crates/{id}/memory(id=${crate.id})}">Memory</a><span aria-hidden="true">/</span><span>Connect an agent</span></nav>
+  <div class="ov-phead"><div><h1>Connect an agent</h1><p>An agent connects over MCP and then stores and recalls what belongs in this memory.</p></div></div>
+
+  <section class="ov-section">
+    <div class="ov-title"><h2>1. Address</h2></div>
+    <div class="ov-panel p-4">
+      <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">[[${memoryUrl}]]</pre></div>
+    </div>
+  </section>
+
+  <section class="ov-section">
+    <div class="ov-title"><h2>2. API key</h2></div>
+    <div class="ov-panel p-4 space-y-2">
+      <p>The agent needs a key of this crate with the role <strong>Editor</strong>; a Viewer key can only read. Put it where the examples say <code>cc_YOUR_KEY</code>. It is shown only once, so keep it out of files you share.</p>
+      <p th:if="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}"><a class="underline" th:href="@{/crates/{id}/api-keys(id=${crate.id})}">Create a crate API key</a></p>
+      <p th:unless="${crateRole.includes(T(tech.wenisch.contextcrate.domain.CrateMember.Role).OWNER)}">Ask an owner of this crate for one, or use a <a class="underline" th:href="@{/account/api-keys}">personal API key</a>, which reaches every crate you can.</p>
+    </div>
+  </section>
+
+  <section class="ov-section">
+    <div class="ov-title"><h2>3. Prompt</h2></div>
+    <div class="ov-panel p-4 space-y-2">
+      <p>Connecting offers the tools; this tells the agent to use them. The server sends it to clients too, but not every client passes it on.</p>
+      <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs whitespace-pre-wrap" th:data-origin="${serverOrigin}">[[${instructions}]]</pre></div>
+    </div>
+  </section>
+
+  <section class="ov-section" x-data="{tab:'claude'}">
+    <div class="ov-title"><h2>4. Your client</h2></div>
+    <div class="ov-panel p-4 space-y-4">
+      <nav class="flex flex-wrap gap-2" aria-label="Clients">
+        <button type="button" :class="tab==='claude'?'btn-primary':'btn-ghost'" @click="tab='claude'">Claude</button>
+        <button type="button" :class="tab==='code'?'btn-primary':'btn-ghost'" @click="tab='code'">Claude Code</button>
+        <button type="button" :class="tab==='openai'?'btn-primary':'btn-ghost'" @click="tab='openai'">ChatGPT &amp; Codex</button>
+        <button type="button" :class="tab==='google'?'btn-primary':'btn-ghost'" @click="tab='google'">Google</button>
+        <button type="button" :class="tab==='cursor'?'btn-primary':'btn-ghost'" @click="tab='cursor'">Cursor</button>
+        <button type="button" :class="tab==='vscode'?'btn-primary':'btn-ghost'" @click="tab='vscode'">VS Code</button>
+        <button type="button" :class="tab==='openwebui'?'btn-primary':'btn-ghost'" @click="tab='openwebui'">Open WebUI</button>
+        <button type="button" :class="tab==='hermes'?'btn-primary':'btn-ghost'" @click="tab='hermes'">Hermes</button>
+        <button type="button" :class="tab==='other'?'btn-primary':'btn-ghost'" @click="tab='other'">Other</button>
+      </nav>
+      <div class="space-y-3" x-show="tab==='claude'">
+        <p>Claude on the web, desktop and phone, as a custom connector.</p>
+        <ol class="list-decimal space-y-1 pl-5"><li>Open <a class="underline" href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">Customize → Connectors</a>, choose <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li><li>Enter the address from step 1 and continue.</li><li>Set <strong>Sign-in method</strong> to <strong>API key</strong>, paste your key and send it as <strong>Authorization: Bearer</strong>.</li><li>Choose <strong>Add</strong>. On Team and Enterprise plans an owner adds it under <strong>Organization settings → Connectors</strong>.</li></ol>
+        <p class="alert-info">Claude connects from Anthropic’s servers, so the address has to be reachable from the internet over HTTPS.</p>
+        <p><strong>Prompt:</strong> paste the text from step 3 into a project’s instructions, or into your instructions in Settings to use it in every chat.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='code'" x-cloak>
+        <p>Run in your project. Add <code>--scope user</code> to have the memory in every project.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">claude mcp add --transport http contextcrate-memory \
+  [[${memoryUrl}]] \
+  --header "Authorization: Bearer cc_YOUR_KEY"</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>CLAUDE.md</code> in the project, or to <code>~/.claude/CLAUDE.md</code> for all projects.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='openai'" x-cloak>
+        <p class="alert-info">ChatGPT in the browser cannot be connected: it signs in to MCP servers with OAuth or not at all, and cannot send an API key.</p>
+        <p>The ChatGPT desktop app, Codex CLI and the Codex IDE extension share one configuration file. Add this to <code>~/.codex/config.toml</code>:</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">[mcp_servers.contextcrate-memory]
+url = "[[${memoryUrl}]]"
+http_headers = { Authorization = "Bearer cc_YOUR_KEY" }</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>AGENTS.md</code> in the project, or to <code>~/.codex/AGENTS.md</code> for all projects.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='google'" x-cloak>
+        <p><strong>Antigravity</strong> (app, IDE and CLI): add this to <code>~/.gemini/config/mcp_config.json</code>.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">{
+  "mcpServers": {
+    "contextcrate-memory": {
+      "serverUrl": "[[${memoryUrl}]]",
+      "headers": { "Authorization": "Bearer cc_YOUR_KEY" }
+    }
+  }
+}</pre></div>
+        <p><strong>Gemini CLI</strong> (with a paid API key or an enterprise licence):</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">gemini mcp add --transport http contextcrate-memory \
+  [[${memoryUrl}]] \
+  --header "Authorization: Bearer cc_YOUR_KEY"</pre></div>
+        <p class="alert-info">The Gemini web app and Gemini Enterprise offer no way to send an API key, so they cannot be connected.</p>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>GEMINI.md</code> or <code>AGENTS.md</code> in the project, or to <code>~/.gemini/GEMINI.md</code> for all projects.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='cursor'" x-cloak>
+        <p>Add this to <code>~/.cursor/mcp.json</code> for all projects, or <code>.cursor/mcp.json</code> in one.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">{
+  "mcpServers": {
+    "contextcrate-memory": {
+      "url": "[[${memoryUrl}]]",
+      "headers": { "Authorization": "Bearer cc_YOUR_KEY" }
+    }
+  }
+}</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>AGENTS.md</code> in the project, or to your rules.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='vscode'" x-cloak>
+        <p>For GitHub Copilot, add this to <code>~/.copilot/mcp-config.json</code>, or to <code>.mcp.json</code> in the workspace. Do not commit the key.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">{
+  "mcpServers": {
+    "contextcrate-memory": {
+      "type": "http",
+      "url": "[[${memoryUrl}]]",
+      "headers": { "Authorization": "Bearer cc_YOUR_KEY" },
+      "tools": ["*"]
+    }
+  }
+}</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>.github/copilot-instructions.md</code> or <code>AGENTS.md</code>.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='openwebui'" x-cloak>
+        <ol class="list-decimal space-y-1 pl-5"><li>As an admin, open <strong>Settings → Integrations</strong> in the admin section. Under <strong>Tools</strong>, choose <strong>+</strong> and then <strong>MCP</strong>.</li><li>Enter the address from step 1 as <strong>URL</strong>, set <strong>Auth</strong> to <strong>Bearer</strong>, paste your key as <strong>Key</strong> and use <code>contextcrate</code> as <strong>Connection ID</strong>.</li><li>Choose <strong>Verify Connection</strong>, then <strong>Save</strong>.</li><li>Switch the tool on in a chat under <strong>+ → Tools</strong>, or for a model under <strong>Workspace → Models</strong>.</li></ol>
+        <p class="alert-info">Everyone who uses this connection uses the same key, and so reads and writes the same memory. The Open WebUI server, not your browser, has to reach the address.</p>
+        <p><strong>Prompt:</strong> paste the text from step 3 into the model’s system prompt, or into your own system prompt in Settings.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='hermes'" x-cloak>
+        <p>For Hermes Agent, add this to <code>~/.hermes/config.yaml</code>, then start a new session.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">mcp_servers:
+  contextcrate-memory:
+    url: "[[${memoryUrl}]]"
+    headers:
+      Authorization: "Bearer cc_YOUR_KEY"</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to <code>AGENTS.md</code> in the project, or to <code>~/.hermes/SOUL.md</code> for every session.</p>
+      </div>
+      <div class="space-y-3" x-show="tab==='other'" x-cloak>
+        <p>Any MCP client that speaks <strong>Streamable HTTP</strong> and can send a header. Clients that only sign in with OAuth cannot connect.</p>
+        <div class="relative" x-data="address"><button type="button" class="btn-ghost absolute right-1 top-1 text-xs" @click="copy" x-text="copied ? 'Copied' : 'Copy'">Copy</button><pre class="overflow-x-auto rounded-lg bg-ink-950 p-3 pr-20 text-xs" th:data-origin="${serverOrigin}">URL:    [[${memoryUrl}]]
+Header: Authorization: Bearer cc_YOUR_KEY
+        (or X-API-KEY: cc_YOUR_KEY)</pre></div>
+        <p><strong>Prompt:</strong> add the text from step 3 to the agent’s system prompt.</p>
+      </div>
+      <p class="text-xs text-ink-500">To check it, tell the agent something to remember and ask for it in a new conversation. Stored entries appear on the Memory page. Menus and file names are the vendors’ and can change.</p>
+    </div>
+  </section>
+</div></main></div></body></html>
